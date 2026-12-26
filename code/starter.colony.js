@@ -136,27 +136,13 @@ function runDefense(room) {
     const wounded = room.find(FIND_MY_CREEPS, { filter: creep => creep.hits < creep.hitsMax });
     const patient = wounded.length ? tower.pos.findClosestByRange(wounded) : null;
     if (patient) { tower.heal(patient); continue; }
-    // Roads are neutral structures, so include all room roads explicitly;
-    // other repair targets must belong to us. Towers attack first above.
-    const damaged = room.find(FIND_STRUCTURES, {
-      filter: s => (s.structureType === STRUCTURE_ROAD || s.my) &&
-        containerPolicy.allows(room, s.structureType) &&
-        s.structureType !== STRUCTURE_WALL && s.structureType !== STRUCTURE_RAMPART &&
-        s.hits < s.hitsMax * (s.structureType === STRUCTURE_ROAD ? 0.8 : 0.7),
-    }).sort((a, b) => repairPriority(a) - repairPriority(b) ||
-      (a.hits / a.hitsMax) - (b.hits / b.hitsMax) || tower.pos.getRangeTo(a) - tower.pos.getRangeTo(b))[0];
-    const rampart = room.find(FIND_MY_STRUCTURES, {
-      filter: s => s.structureType === STRUCTURE_RAMPART && s.hits < rampartTarget(room),
-    }).sort((a, b) => a.hits - b.hits)[0];
-    if (damaged) tower.repair(damaged);
-    else {
-      // Stabilize new gates before decay. Keep an attack reserve while fortifying.
-      if (rampart && rampart.hits < 3000) { tower.repair(rampart); continue; }
-      const wall = require('defense.perimeter').repair(room, tower);
-      if (wall) tower.repair(wall);
-      else if (rampart && tower.store.getUsedCapacity(RESOURCE_ENERGY) >= 600) tower.repair(rampart);
-    }
+    // Repairs cost 10. Never spend the last 800 on maintenance. Combat and
+    // healing above can use the entire reserve, even with a distant target.
+    if (tower.store.getUsedCapacity(RESOURCE_ENERGY) < 810) continue;
+    const emergency = room.find(FIND_MY_STRUCTURES).filter(s => s.my && tower.pos.getRangeTo(s) <= 5 &&
+      (s.structureType === STRUCTURE_RAMPART ? s.hits < 3000 :
+        [STRUCTURE_SPAWN, STRUCTURE_STORAGE, STRUCTURE_TOWER].includes(s.structureType) && s.hits < s.hitsMax / 4))
+      .sort((a, b) => a.hits - b.hits)[0];
+    if (emergency) tower.repair(emergency);
   }
 }
-function rampartTarget(room) { return room.controller.level >= 6 ? 100000 : 10000; }
-function repairPriority(s) { return s.structureType === STRUCTURE_ROAD ? 0 : 1; }

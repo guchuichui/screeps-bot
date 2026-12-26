@@ -110,9 +110,11 @@ module.exports = function () {
   {
     const {w,room,run,asset} = fixture('E22S37');
     room.structures.push(asset('road',...plans.E22S37.walls[0]));assert.equal(run(),'PATH_GUARD');assert.equal(w.calls.length,0);
-    const f=fixture('E22S36'), repair=f.w.load('defense.perimeter').repair;
-    assert.equal(repair(f.room,{store:{energy:400}}),undefined);
-    assert.equal(repair(f.room,{store:{energy:900}}).structureType,'constructedWall');
+    const f=fixture('E22S36'), managed=f.w.load('defense.perimeter').managedWall;
+    const walls = f.room.structures.filter(s=>s.structureType==='constructedWall');
+    assert.equal(walls.filter(s=>managed(f.room,s)).length,plans.E22S36.existing.length);
+    assert(!managed(f.room,walls[0]));
+    assert(!managed(f.room,f.asset('constructedWall',1,1)));
     count++;
   }
   return count;

@@ -21,13 +21,9 @@ function enabled(room) {
 }
 
 // Only maintain neutral walls on the surveyed line. Never target unrelated walls.
-exports.repair = function (room, tower) {
-  if (!enabled(room) || tower.store[RESOURCE_ENERGY] < 600 || room.energyAvailable < 500) return;
-  const tiles = wallTiles[room.name];
-  const limit = room.storage?.store[RESOURCE_ENERGY] >= 50000 ? 50000 : 10000;
-  return room.find(FIND_STRUCTURES).filter(o => o.structureType === STRUCTURE_WALL &&
-    tiles.has(id(o.pos)) && o.hits < limit).sort((a, b) => a.hits - b.hits)[0];
-};
+exports.enabled = enabled;
+exports.managedWall = (room, s) => s.structureType === STRUCTURE_WALL && enabled(room) &&
+  wallTiles[room.name].has(id(s.pos));
 
 // Recheck against live geometry. One new wall may not disconnect any walkable
 // tile in the Spawn component other than the proposed tile itself.
@@ -52,6 +48,7 @@ exports.run = function (room, state) {
       room.energyAvailable < Math.max(500, room.energyCapacityAvailable * 0.50) ||
       room.find(FIND_HOSTILE_CREEPS).length || room.find(FIND_HOSTILE_POWER_CREEPS).length) return 'RESERVE_OR_THREAT';
   const data = layout.snapshot(room);
+  if (require('stage04.links').priority(room, data.sites)) return 'LINK_PRIORITY';
   if (!data.spawn || !data.storage || !data.structures.some(o => o.structureType === STRUCTURE_TOWER &&
       layout.active(o) && o.store[RESOURCE_ENERGY] >= 600)) return 'CORE_NOT_READY';
   const units = room.find(FIND_MY_CREEPS).filter(c => !c.spawning && c.ticksToLive > 50 &&
@@ -73,7 +70,7 @@ exports.run = function (room, state) {
   if (!missing.length) { delete state.target; delete state.intent; return 'LINE_BUILT'; }
   const active = data.sites.filter(s => s.my);
   const concurrent = room.name === config.homeRoom && active.length === 1 &&
-    ['tower','terminal','lab','factory','extractor','link'].includes(active[0].structureType);
+    ['tower','terminal','lab','factory','extractor'].includes(active[0].structureType);
   if ((active.length && !concurrent) || Object.keys(Game.constructionSites).length >= 90) return 'SITE_WAIT';
   if (data.structures.some(o => o.my && o.structureType === STRUCTURE_RAMPART && o.hits < 3000)) return 'REINFORCE';
   const [tile, type] = missing[0];

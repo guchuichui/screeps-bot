@@ -39,8 +39,9 @@ module.exports.run = function (creep) {
     return;
   }
 
-  // Refill Spawn/Extensions whenever room spawn energy is below capacity.
+  const maintenance = require('room.maintenance');
   if (creep.room.energyAvailable < creep.room.energyCapacityAvailable) {
+    if (creep.room.name === config.homeRoom && Game.shard?.name === 'shard3' && maintenance.parallelLink(creep)) return;
     const targets = creep.room.find(FIND_MY_STRUCTURES, {
       filter: s => [STRUCTURE_SPAWN, STRUCTURE_EXTENSION].includes(s.structureType) &&
         s.store && s.store.getFreeCapacity(RESOURCE_ENERGY) > 0,
@@ -70,18 +71,22 @@ module.exports.run = function (creep) {
       site.structureType === STRUCTURE_ROAD ? plan.roads : site.structureType === STRUCTURE_LINK ? plan.links : [];
     return !tiles.some(([x, y]) => site.pos.x === x && site.pos.y === y);
   });
-  const site = closestByPriority(creep, sites, sitePriority);
+  const linkPriority = require('stage04.links').priority(creep.room, sites);
+  if (linkPriority && maintenance.buildLink(creep, sites)) return;
+  const site = closestByPriority(creep, linkPriority ? sites.filter(s => s.structureType !== STRUCTURE_LINK) : sites, sitePriority);
   if (site) {
     const result = creep.build(site);
     if (result === OK) return;
     if (result === ERR_NOT_IN_RANGE && moveToTarget(creep, site) !== ERR_NO_PATH) return;
   }
 
-  // Keep towers operational first, then repair traffic-worn roads and other
-  // useful structures. Walls and ramparts use the separate defense policy.
+  // One spare worker per owned perimeter. Leave the others available for
+  // replenishing reserves and controller progress.
+  const managed = require('defense.perimeter').enabled(creep.room);
+  if (managed && maintenance.run(creep)) return;
   const damaged = creep.room.find(FIND_STRUCTURES, {
     // Roads are neutral structures and are omitted by FIND_MY_STRUCTURES.
-    filter: s => (s.structureType === STRUCTURE_ROAD || s.my) &&
+    filter: s => (s.structureType === STRUCTURE_ROAD ? !managed : s.my) &&
       containerPolicy.allows(creep.room, s.structureType) &&
       s.hits < s.hitsMax * repairThreshold(s) &&
       s.structureType !== STRUCTURE_WALL && s.structureType !== STRUCTURE_RAMPART,
@@ -154,13 +159,13 @@ function getTowerToRefill(creep) {
     const tower = Game.getObjectById(lock.towerId);
     const owner = Game.creeps[lock.creepName];
     const threshold = tower && tower.store.getCapacity(RESOURCE_ENERGY) * 0.8;
-    if (!tower || !owner || tower.store.getUsedCapacity(RESOURCE_ENERGY) >= threshold) {
+    if (!tower || !owner || owner.spawning || owner.room?.name !== room.name ||
+        !owner.store[RESOURCE_ENERGY] || !(lock.until >= Game.time) || tower.store.getUsedCapacity(RESOURCE_ENERGY) >= threshold) {
       delete room.memory.towerRefill;
       lock = null;
     } else {
-      // Keep all other creeps away from this Tower while its assigned worker
-      // harvests another load or transfers energy to it.
       if (lock.creepName !== creep.name) return null;
+      lock.until = Game.time + 3;
       if (creep.pos.getRangeTo(tower) <= 1 || creep.pos.findPathTo(tower.pos, { range: 1, maxRooms: 1 }).length) return tower;
       releaseTowerLock(creep, tower, true);
     }
@@ -174,7 +179,7 @@ function getTowerToRefill(creep) {
   const target = creep.pos.findClosestByPath(towers);
   if (!target) return null;
 
-  room.memory.towerRefill = { creepName: creep.name, towerId: target.id };
+  room.memory.towerRefill = { creepName: creep.name, towerId: target.id, until: Game.time + 3 };
   return target;
 }
 

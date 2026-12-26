@@ -72,9 +72,9 @@ module.exports = function () {
     const tick=t=>{w.Game.time=t;w.load('stage04.autonomy').run();return w.Memory.expansion.stage04;};
     assert.equal(tick(100).home.phase,'BUILD_SOURCE_AND_HUB_LINKS');
     room.sites.push(asset(...w.calls[0]));
-    assert.equal(tick(104).facilities.reason,'SITE_REQUESTED');
-    assert.equal(w.calls[1][0],'tower');
-    room.structures.push(room.sites.pop(),asset(...w.calls[1]));
+    assert.equal(tick(104).facilities.reason,'LINK_PRIORITY');
+    assert.equal(w.calls.length,1);
+    room.structures.push(room.sites.pop());
     for (const t of [105,110]) { tick(t); room.structures.push(asset(...w.calls.at(-1))); }
     const links=room.structures.filter(s=>s.structureType==='link');
     assert.equal(links.length,4);
@@ -83,7 +83,7 @@ module.exports = function () {
     links[1].transferEnergy=target=>{assert.equal(target,links[3]);sent++;return 0;};
     const state=tick(115).home;
     assert.equal(state.reason,'ECONOMY_VERIFICATION');assert(state.linksReady);assert.equal(sent,1);
-    assert.equal(w.calls.length,4);
+    assert.equal(w.calls.length,3);
     assert.equal(links[0].pos.x,31);
     assert.equal(links[0].pos.y,18);
     assert.equal(state.lastError,undefined);

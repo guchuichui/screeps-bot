@@ -44,6 +44,7 @@ exports.run = function (room, state, population) {
       delete state.intent;
     }
   }
+  if (require('stage04.links').priority(room, data.sites)) return 'LINK_PRIORITY';
   const active = data.sites.filter(o => o.my);
   if (active.length >= 2 || active.some(o => ![STRUCTURE_WALL, STRUCTURE_RAMPART, STRUCTURE_LINK].includes(o.structureType)) ||
       Object.keys(Game.constructionSites).length >= 90) return 'SITE_WAIT';

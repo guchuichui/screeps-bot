@@ -64,7 +64,10 @@ exports.run = function (creep) {
   if (pushRcl) {
     work.action(creep, 'upgradeController', creep.room.controller, 3); return;
   }
-  const damaged = creep.room.find(FIND_STRUCTURES).find(s => [STRUCTURE_CONTAINER, STRUCTURE_ROAD].includes(s.structureType) &&
+  const managed = require('defense.perimeter').enabled(creep.room);
+  if (managed && require('room.maintenance').run(creep)) return;
+  const damaged = creep.room.find(FIND_STRUCTURES).find(s =>
+    (s.structureType === STRUCTURE_CONTAINER || !managed && s.structureType === STRUCTURE_ROAD) &&
     containerPolicy.allows(creep.room, s.structureType) && s.hits < s.hitsMax * 0.5);
   if (damaged && creep.memory.role !== 'colonyUpgrader') { work.action(creep, 'repair', damaged, 3); return; }
   work.action(creep, 'upgradeController', creep.room.controller, 3);

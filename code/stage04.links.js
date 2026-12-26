@@ -4,6 +4,16 @@ const layout = require('stage04.layout');
 const control = require('expansion.control');
 const config = require('expansion.config');
 
+// Pause optional queues for live Link sites, including the short gap before
+// the next core Link order. Never block the colony queues of another room.
+exports.priority = function (room, sites) {
+  if (room.name !== config.homeRoom || Game.shard?.name !== 'shard3' || config.homeConstructionHold ||
+      control.stopped() || Memory.expansion?.stage04Paused) return false;
+  const home = Memory.expansion?.stage04?.home;
+  return sites.some(s => s.my && s.structureType === STRUCTURE_LINK) ||
+    (home?.phase === 'BUILD_SOURCE_AND_HUB_LINKS' && home.reason === 'WAIT_CONSTRUCTION');
+};
+
 let cacheTick, cached;
 function objects(room) {
   if (cacheTick === Game.time) return cached;

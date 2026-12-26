@@ -67,11 +67,11 @@ module.exports = function () {
     assert.deepEqual(built, [extension]);
   });
 
-  test('Tower skips a retiring Container but still repairs a Road', () => {
+  test('Tower leaves both retiring Containers and Roads alone', () => {
     const { w, room } = fixture();
     const repaired = [];
     room.structures.push({ my: true, structureType: 'tower', hits: 100, hitsMax: 100,
-      pos: { getRangeTo: () => 1 }, store: { getUsedCapacity: () => 10 },
+      pos: { getRangeTo: () => 1 }, store: { getUsedCapacity: () => 1000 },
       repair: obj => repaired.push(obj) });
     room.structures.push({ my: true, structureType: 'container', hits: 10, hitsMax: 100 });
     const find = room.find.bind(room);
@@ -81,7 +81,7 @@ module.exports = function () {
     const road = { structureType: 'road', hits: 10, hitsMax: 100 };
     room.structures.push(road);
     w.load('starter.colony').run();
-    assert.deepEqual(repaired, [road]);
+    assert.deepEqual(repaired, []);
   });
 
   test('Another expansion room can still plan a Container', () => {
