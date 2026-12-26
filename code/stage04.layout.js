@@ -66,7 +66,8 @@ function connected(data, additions = [], baseline, storageMigration = false) {
     data.sources.some(source => range(source.pos, asPos(tile)) === 1))) return false;
   if (!nearby(data.room.controller.pos, 3).some(i => seen[i])) return false;
   const served = [...data.structures, ...data.sites].filter(o => o.my &&
-    [STRUCTURE_EXTENSION, STRUCTURE_SPAWN, STRUCTURE_STORAGE, STRUCTURE_LINK, STRUCTURE_TOWER].includes(o.structureType));
+    [STRUCTURE_EXTENSION, STRUCTURE_SPAWN, STRUCTURE_STORAGE, STRUCTURE_LINK, STRUCTURE_TOWER,
+      'terminal', 'factory', 'lab', 'extractor'].includes(o.structureType));
   return served.every(o => nearby(o.pos).some(i => seen[i])) &&
     additions.every(tile => nearby(asPos(tile)).some(i => seen[i]));
 }

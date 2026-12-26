@@ -62,6 +62,9 @@ module.exports.run = function (creep) {
     if (creep.room.name !== config.homeRoom || Game.shard?.name !== 'shard3') return true;
     if (config.homePlanB && site.structureType === STRUCTURE_EXTENSION &&
         planB.obsoleteSites.some(([x, y]) => site.pos.x === x && site.pos.y === y)) return false;
+    if (['lab','factory','terminal','extractor'].includes(site.structureType) &&
+        (creep.room.controller.level >= 7 && creep.room.energyAvailable < 3750 || creep.room.controller.ticksToDowngrade < 10000 ||
+        creep.room.find(FIND_HOSTILE_CREEPS).length)) return false;
     if (!config.homeConstructionHold) return true;
     const tiles = site.structureType === STRUCTURE_EXTENSION ? [...plan.extensions, ...(Memory.expansion?.stage04?.home?.infill || [])] :
       site.structureType === STRUCTURE_ROAD ? plan.roads : site.structureType === STRUCTURE_LINK ? plan.links : [];
@@ -127,7 +130,8 @@ function energyPriority(s) {
 function sitePriority(s) {
   if (s.structureType === STRUCTURE_TOWER) return 0;
   if (s.structureType === STRUCTURE_SPAWN || s.structureType === STRUCTURE_STORAGE) return 1;
-  if (s.structureType === STRUCTURE_EXTENSION) return 2;
+  if (s.structureType === STRUCTURE_EXTENSION || s.structureType === STRUCTURE_RAMPART ||
+      s.structureType === STRUCTURE_WALL) return 2;
   if (s.structureType === STRUCTURE_ROAD) return 4;
   return 3;
 }

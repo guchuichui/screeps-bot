@@ -16,7 +16,7 @@ exports.run = function (room, colony) {
   const structures = room.find(FIND_STRUCTURES), sites = room.find(FIND_CONSTRUCTION_SITES);
   const level = room.controller.level;
   const count = type => structures.concat(sites).filter(s => s.structureType === type).length;
-  const free = (x, y, allowRoad = false) => x > 1 && x < 48 && y > 1 && y < 48 &&
+  const free = (x, y, allowRoad = false) => !require('defense.perimeter').reserved(room, x, y) && x > 1 && x < 48 && y > 1 && y < 48 &&
     room.getTerrain().get(x, y) !== TERRAIN_MASK_WALL && !sites.some(s => s.pos.x === x && s.pos.y === y) &&
     !structures.some(s => s.pos.x === x && s.pos.y === y && !(s.structureType === STRUCTURE_RAMPART && s.my) && !(allowRoad && s.structureType === STRUCTURE_ROAD)) &&
     !room.find(FIND_SOURCES).concat(room.find(FIND_MINERALS), [room.controller]).some(o => Math.max(Math.abs(o.pos.x - x), Math.abs(o.pos.y - y)) <= 1);

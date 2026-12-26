@@ -11,5 +11,11 @@ module.exports = {
   oldStorage: [36,16],
   storage: [30,33],
   links: [[29,24],[38,26],[31,33],[16,39]],
+  // Southern RCL7 additions leave the two lanes and RCL8 Spawn clear.
+  southTower: [30,36],
+  terminal: [32,33],
+  factory: [32,36],
+  labs: [[34,37],[35,38],[34,39],[35,36],[36,37],[36,39]],
+  extractor: [41,3],
   retireLinks: [[31,18],[39,19]],
 };

@@ -37,6 +37,14 @@ module.exports = function () {
   for (const name of Object.keys(plans)) {
     const {w,room,run,state,asset,f} = fixture(name);
     const plan = plans[name];
+    if (name === 'E22S38') {
+      assert([...plan.walls,...plan.existing,...plan.gates].every(([x,y]) => y===2 || y===47 || x===5));
+      assert(![...f.terrain].some((c,i)=>i%50===49 && c!=='1'));
+    }
+    if (name === 'E22S37') {
+      assert([...plan.walls,...plan.gates].every(([x,y]) => x===2 || x===18 || y===4 || y===34));
+      assert(w.load('defense.perimeter').reserved(room,18,23));
+    }
     const layout = w.load('stage04.layout');
     const before = layout.component(layout.snapshot(room));
     const used = new Set();
@@ -73,6 +81,15 @@ module.exports = function () {
       if(x>=0&&x<50&&y>=0&&y<50&&f.terrain[k]!=='1'&&!blocked.has(k)) reachable.add(k);
     }
     assert(f.core.every(p=>!reachable.has(index(p))));
+    if (name==='E22S37') {
+      const interior = new Set([index([5,13])]);
+      for (const i of interior) for (let x=i%50-1;x<=i%50+1;x++) for (let y=Math.floor(i/50)-1;y<=Math.floor(i/50)+1;y++) {
+        const k=index([x,y]);
+        if (x>=0 && x<50 && y>=0 && y<50 && f.terrain[k]!=='1' && !blocked.has(k)) interior.add(k);
+      }
+      assert.equal(interior.size,371);
+      assert.equal(plan.gates.filter(p=>after[index(p)]).length,13);
+    }
     console.log('PASS',name,used.size,'orders, preserved',exits.length,'exit tiles and isolated core');
     count++;
   }
@@ -92,7 +109,7 @@ module.exports = function () {
   }
   {
     const {w,room,run,asset} = fixture('E22S37');
-    room.structures.push(asset('road',13,18));assert.equal(run(),'PATH_GUARD');assert.equal(w.calls.length,0);
+    room.structures.push(asset('road',...plans.E22S37.walls[0]));assert.equal(run(),'PATH_GUARD');assert.equal(w.calls.length,0);
     const f=fixture('E22S36'), repair=f.w.load('defense.perimeter').repair;
     assert.equal(repair(f.room,{store:{energy:400}}),undefined);
     assert.equal(repair(f.room,{store:{energy:900}}).structureType,'constructedWall');

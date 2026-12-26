@@ -4,8 +4,14 @@ const config = require('expansion.config');
 const control = require('expansion.control');
 const key = ([x, y]) => y * 50 + x;
 const id = p => p.y * 50 + p.x;
-const wallTiles = {};
-for (const [name, plan] of Object.entries(plans)) wallTiles[name] = new Set([...plan.walls, ...plan.existing].map(key));
+const wallTiles = {}, reserved = {};
+for (const [name, plan] of Object.entries(plans)) {
+  wallTiles[name] = new Set([...plan.walls, ...plan.existing].map(key));
+  reserved[name] = new Set([...wallTiles[name], ...plan.gates.map(key)]);
+}
+
+// Reserve the perimeter before optional colony structures and roads claim these tiles.
+exports.reserved = (room, x, y) => reserved[room.name]?.has(y * 50 + x) && enabled(room);
 
 function enabled(room) {
   return plans[room.name] && Game.shard?.name === 'shard3' && room.controller?.my &&
@@ -53,7 +59,7 @@ exports.run = function (room, state) {
     (c.memory.home === room.name || c.memory.colony === room.name));
   if (units.length < 2 || !units.some(c => ['worker', 'colonyHarvester'].includes(c.memory.role))) return 'WORKFORCE_WAIT';
   const plan = plans[room.name];
-  const core = data.structures.filter(o => o.my && [STRUCTURE_SPAWN, STRUCTURE_STORAGE, STRUCTURE_TOWER].includes(o.structureType))
+  const core = data.structures.filter(o => o.my && [STRUCTURE_SPAWN, STRUCTURE_STORAGE, STRUCTURE_TOWER, 'terminal', 'factory'].includes(o.structureType))
     .map(o => [o.pos.x, o.pos.y]);
   const queue = [...core.map(p => [p, STRUCTURE_RAMPART]),
     ...plan.walls.concat(plan.existing).map(p => [p, STRUCTURE_WALL]),
@@ -65,7 +71,10 @@ exports.run = function (room, state) {
   state.total = queue.length;
   state.built = queue.length - missing.length;
   if (!missing.length) { delete state.target; delete state.intent; return 'LINE_BUILT'; }
-  if (data.sites.some(s => s.my) || Object.keys(Game.constructionSites).length >= 90) return 'SITE_WAIT';
+  const active = data.sites.filter(s => s.my);
+  const concurrent = room.name === config.homeRoom && active.length === 1 &&
+    ['tower','terminal','lab','factory','extractor','link'].includes(active[0].structureType);
+  if ((active.length && !concurrent) || Object.keys(Game.constructionSites).length >= 90) return 'SITE_WAIT';
   if (data.structures.some(o => o.my && o.structureType === STRUCTURE_RAMPART && o.hits < 3000)) return 'REINFORCE';
   const [tile, type] = missing[0];
   const [x, y] = tile;

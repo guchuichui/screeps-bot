@@ -76,6 +76,7 @@ function findPlacement(room, type) {
       const existingSites = room.lookForAt(LOOK_CONSTRUCTION_SITES, x, y);
       if (structures.some(s => s.structureType !== STRUCTURE_RAMPART && s.structureType !== STRUCTURE_ROAD) || existingSites.length) continue;
       if (structures.some(s => s.structureType === STRUCTURE_ROAD)) continue;
+      if (require('defense.perimeter').reserved(room, x, y)) continue;
       if (room.lookForAt(LOOK_SOURCES, x, y).length || room.lookForAt(LOOK_MINERALS, x, y).length) continue;
       if (room.controller && room.controller.pos.x === x && room.controller.pos.y === y) continue;
       if (room.find(FIND_SOURCES).some(s => s.pos.getRangeTo(x, y) <= 1)) continue;
@@ -96,6 +97,7 @@ function planRoads(room) {
     for (const pos of path) {
       if (Object.keys(Game.constructionSites).length >= 90) return;
       if (room.lookForAt(LOOK_STRUCTURES, pos.x, pos.y).some(s => s.structureType === STRUCTURE_ROAD) || room.lookForAt(LOOK_CONSTRUCTION_SITES, pos.x, pos.y).length) continue;
+      if (require('defense.perimeter').reserved(room, pos.x, pos.y)) continue;
       const result = room.createConstructionSite(pos.x, pos.y, STRUCTURE_ROAD);
       if (result === OK) return;
       if (result === ERR_FULL) return;

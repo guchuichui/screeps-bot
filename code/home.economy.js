@@ -30,7 +30,7 @@ exports.collect = function (creep) {
   const shortage = room.energyAvailable < room.energyCapacityAvailable * 0.75;
   const available = storage?.store[RESOURCE_ENERGY] || 0;
   const nearby = storage && creep.pos.getRangeTo(storage) <= 4;
-  if (!energy && available >= 50 && (shortage || (nearby && available >= 3000 &&
+  if (!energy && available >= 50 && (shortage || (nearby && available > config.homeSupportStorageReserve &&
       room.find(FIND_MY_CONSTRUCTION_SITES).length))) {
     const code = creep.withdraw(storage, RESOURCE_ENERGY);
     if (code === OK) {
@@ -48,7 +48,7 @@ exports.collect = function (creep) {
   const result = work.harvest(creep, true);
   if (['NO_REACHABLE_HARVEST_SLOT', 'SOURCE_REGEN_WAIT'].includes(result.code)) {
     if (energy) creep.memory.working = true;
-    else if (available > 1000 && creep.memory.harvestWaitSince && Game.time - creep.memory.harvestWaitSince >= 5) {
+    else if (available > config.homeSupportStorageReserve && creep.memory.harvestWaitSince && Game.time - creep.memory.harvestWaitSince >= 5) {
       const code = creep.withdraw(storage, RESOURCE_ENERGY);
       if (code === OK) {
         creep.memory.working = true;

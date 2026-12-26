@@ -304,7 +304,28 @@ function homeB(room, state, population) {
     note(state, 'destroy', STRUCTURE_STORAGE, planB.oldStorage, code, oldStorage.id);
     return;
   }
+  // Spend free quota first. No demolition is needed for the two senders + hub.
+  const coreLinks = planB.links.slice(0, 3);
+  state.linksReady = coreLinks.every(tile => Boolean(ownedAt(data, tile, STRUCTURE_LINK)));
+  const limit = CONTROLLER_STRUCTURES[STRUCTURE_LINK]?.[level] || 0;
+  const used = data.structures.concat(data.sites).filter(s => s.structureType === STRUCTURE_LINK).length;
+  const oldLinks = planB.retireLinks.filter(p => layout.at(data.structures, p, STRUCTURE_LINK) ||
+    layout.at(data.sites, p, STRUCTURE_LINK)).length;
+  if (oldLinks && used < limit && !state.linksReady) {
+    state.phase = 'BUILD_SOURCE_AND_HUB_LINKS';
+    if (room.energyAvailable < room.energyCapacityAvailable * 0.55 ||
+        room.controller.ticksToDowngrade < 5000) { state.reason = 'BUILD_RESERVE'; return; }
+    build(data, state, STRUCTURE_LINK, coreLinks);
+    return;
+  }
   state.phase = 'RETIRE_OLD_LINKS';
+  if (oldLinks === 1 && !state.linksReady) {
+    state.reason = 'WAIT_CORE_LINKS'; return;
+  }
+  if (oldLinks && data.sites.some(s => s.my && s.structureType === STRUCTURE_LINK &&
+      coreLinks.some(p => layout.same(s.pos, p)))) {
+    state.reason = 'WAIT_LINK_COMPLETION'; return;
+  }
   if (!retire(data, state, STRUCTURE_LINK, planB.retireLinks, healthy)) return;
   state.phase = 'BUILD_APPROVED_LINKS';
   if (!build(data, state, STRUCTURE_LINK, planB.links)) return;
@@ -330,6 +351,13 @@ exports.run = function () {
       if (!config.homeConstructionHold && (config.homePlanB ? state.home.linksReady :
           state.home.phase === 'OPERATING' && state.home.reason === 'LINK_NETWORK_READY') && quiet(room)) network.run(room, state.home);
     } catch (error) { state.home.lastError = { tick: Game.time, reason: String(error.stack || error) }; }
+  }
+  if (room && Game.time % 25 === 4 && config.homePlanB && !config.homeConstructionHold &&
+      control.flag('autoRcl7') && room.controller?.my && room.controller.level >= 7) {
+    const facilities = state.facilities ||= {};
+    try {
+      facilities.reason = require('home.facilities').run(room, facilities, workers(room));
+    } catch (error) { facilities.lastError = { tick: Game.time, reason: String(error.stack || error) }; }
   }
   // Stagger the three geometry checks away from the regular planning tick.
   const names = [config.homeRoom, ...config.targetRooms];

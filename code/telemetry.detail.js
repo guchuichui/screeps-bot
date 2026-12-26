@@ -45,14 +45,14 @@ exports.snapshot = function () {
       movementObservations: Memory.expansion && Memory.expansion.telemetryCounters && Memory.expansion.telemetryCounters.creepState && Memory.expansion.telemetryCounters.creepState[c.name] || null,
       logisticsStatus: c.memory.lastAction && ['NO_PATH', 'NO_PROGRESS', 'REPATH_EXHAUSTED'].includes(c.memory.lastAction.code) ? 'recorded_blockage' : 'unavailable_without_action_counter' }));
     const limits = {};
-    for (const type of ['spawn','extension','storage','container','terminal','tower','link','road']) {
+    for (const type of ['spawn','extension','storage','container','terminal','tower','link','road','factory','lab','extractor']) {
       limits[type] = controller && typeof CONTROLLER_STRUCTURES !== 'undefined' && CONTROLLER_STRUCTURES[type] ? CONTROLLER_STRUCTURES[type][controller.level] : null;
     }
     const count = type => structures.filter(s => s.structureType === type).length;
     const stock = type => structures.filter(s => s.structureType === type).reduce((sum, s) => sum + (energy(s) || 0), 0);
     const row = { visible: true, energyAvailable: room.energyAvailable, energyCapacityAvailable: room.energyCapacityAvailable,
       energy: Object.fromEntries(['spawn','extension','storage','container','terminal'].map(t => [t, stock(t)])),
-      structureCounts: Object.fromEntries(['spawn','extension','storage','container','terminal','tower','link','road'].map(t => [t, count(t)])),
+      structureCounts: Object.fromEntries(Object.keys(limits).map(t => [t, count(t)])),
       controller: controller ? { id: controller.id, ...pos(controller), my: controller.my, level: controller.level,
         progress: controller.progress === undefined ? null : controller.progress, progressTotal: controller.progressTotal === undefined ? null : controller.progressTotal,
         ticksToDowngrade: controller.ticksToDowngrade === undefined ? null : controller.ticksToDowngrade } : null,

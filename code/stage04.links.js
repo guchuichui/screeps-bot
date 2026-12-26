@@ -12,7 +12,7 @@ function objects(room) {
   const coordinates = config.homePlanB ? planB.links : plan.links;
   const endpoints = coordinates.map(tile => layout.at(links, tile, STRUCTURE_LINK));
   const storageTile = config.homePlanB ? planB.storage : [36, 16];
-  cached = endpoints.every(Boolean) && layout.active(room.storage) && layout.same(room.storage.pos, storageTile) ?
+  cached = endpoints.slice(0, 3).every(Boolean) && layout.active(room.storage) && layout.same(room.storage.pos, storageTile) ?
     { senders: endpoints.slice(0, 2), hub: endpoints[2], controller: endpoints[3] } : null;
   return cached;
 }
