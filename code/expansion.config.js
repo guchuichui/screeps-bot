@@ -6,6 +6,8 @@ module.exports = {
   homeRoom: 'E22S36',
   homeConstructionHold: false,
   homePlanB: true,
+  autoFortify: true,
+  balanceHarvest: true,
   e22s37Growth: true,
   targetRooms: ['E22S37', 'E22S38'],
   mode: 'emergency',

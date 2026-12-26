@@ -69,7 +69,8 @@ module.exports.run = function () {
     if (!role) { runExpansion('trySpawn', spawn, c, targets); continue; }
     // Wait for a useful worker body instead of spending energy on weak partial bodies.
     if (role !== 'defender' && room.energyAvailable < 250) continue;
-    const body = role === 'defender' ? defender.body(room.energyAvailable) : workerBody(room.energyAvailable);
+    const body = role === 'defender' ? defender.body(room.energyAvailable) :
+      require('home.economy').body(room, c.worker) || workerBody(room.energyAvailable);
     if (!body.length) continue;
     const name = `${role}-${room.name}-${spawn.name}-${Game.time}`;
     const result = spawn.spawnCreep(body, name, { memory: { role, home: room.name } });
@@ -148,7 +149,13 @@ function runDefense(room) {
       filter: s => s.structureType === STRUCTURE_RAMPART && s.hits < rampartTarget(room),
     }).sort((a, b) => a.hits - b.hits)[0];
     if (damaged) tower.repair(damaged);
-    else if (rampart) tower.repair(rampart);
+    else {
+      // Stabilize new gates before decay. Keep an attack reserve while fortifying.
+      if (rampart && rampart.hits < 3000) { tower.repair(rampart); continue; }
+      const wall = require('defense.perimeter').repair(room, tower);
+      if (wall) tower.repair(wall);
+      else if (rampart && tower.store.getUsedCapacity(RESOURCE_ENERGY) >= 600) tower.repair(rampart);
+    }
   }
 }
 function rampartTarget(room) { return room.controller.level >= 6 ? 100000 : 10000; }

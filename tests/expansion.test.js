@@ -432,4 +432,6 @@ passed += require('./defense.basic.test')();
 passed += require('./container.retirement.test')();
 passed += require('./stage04.autonomy.test')();
 passed += require('./colony.growth.test')();
+passed += require('./harvest.balance.test')();
+passed += require('./perimeter.test')();
 console.log(`${passed} tests passed`);

@@ -331,6 +331,16 @@ exports.run = function () {
           state.home.phase === 'OPERATING' && state.home.reason === 'LINK_NETWORK_READY') && quiet(room)) network.run(room, state.home);
     } catch (error) { state.home.lastError = { tick: Game.time, reason: String(error.stack || error) }; }
   }
+  // Stagger the three geometry checks away from the regular planning tick.
+  const names = [config.homeRoom, ...config.targetRooms];
+  const next = Game.rooms[names[(Game.time % 5) - 1]];
+  if (next && control.flag('autoFortify')) {
+    const defense = (state.defense ||= {})[next.name] ||= {};
+    try {
+      const reason = require('defense.perimeter').run(next, defense);
+      if (reason) defense.reason = reason;
+    } catch (error) { defense.lastError = { tick: Game.time, reason: String(error.stack || error) }; }
+  }
   if (Game.time % 5 !== 0) return;
   for (const name of ['E22S37', 'E22S38']) {
     const target = Game.rooms[name];

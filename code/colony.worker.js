@@ -36,10 +36,21 @@ exports.run = function (creep) {
   const priority = type => order.includes(type) ? order.indexOf(type) : order.length;
   sites.sort((a, b) => priority(a.structureType) - priority(b.structureType));
   const pushRcl = config.e22s37Growth && creep.room.name === 'E22S37' && creep.room.controller.level < 4;
-  const mayBuild = creep.memory.role !== 'colonyUpgrader' && (!pushRcl || creep.memory.role === 'colonyBuilder');
+  // Keep miners cycling when a local builder can draw on a stocked Storage.
+  const supplied = creep.room.storage?.my && creep.room.storage.store[RESOURCE_ENERGY] >= 1000;
+  const builderReady = sites.length && supplied && creep.memory.role === 'colonyHarvester' &&
+    Object.values(Game.creeps).some(c => c.room?.name === home && c.memory.colony === home &&
+      c.memory.role === 'colonyBuilder' && !c.spawning && c.getActiveBodyparts(WORK) &&
+      c.getActiveBodyparts(CARRY) && c.getActiveBodyparts(MOVE) &&
+      !['NO_PATH', 'REPATH_EXHAUSTED', 'NO_PROGRESS'].includes(c.memory.lastAction?.code));
+  const mayBuild = !builderReady &&
+    creep.memory.role !== 'colonyUpgrader' && (!pushRcl || creep.memory.role === 'colonyBuilder');
   if (mayBuild && sites.length) {
     work.action(creep, 'build', sites[0], 3); return;
   }
+  const towers = creep.room.find(FIND_MY_STRUCTURES).filter(s => s.structureType === STRUCTURE_TOWER &&
+    s.store.getUsedCapacity(RESOURCE_ENERGY) < s.store.getCapacity(RESOURCE_ENERGY) * 0.8);
+  if (towers.length) { work.action(creep, 'transfer', towers[0], 1, RESOURCE_ENERGY); return; }
   if (creep.memory.role === 'colonyHarvester') {
     const storage = creep.room.find(FIND_STRUCTURES).filter(s =>
       (s.structureType === STRUCTURE_CONTAINER || s.my && s.structureType === STRUCTURE_STORAGE) &&
@@ -47,9 +58,9 @@ exports.run = function (creep) {
     const target = creep.pos.findClosestByPath(storage);
     if (target) { work.action(creep, 'transfer', target, 1, RESOURCE_ENERGY); return; }
   }
-  const towers = creep.room.find(FIND_MY_STRUCTURES).filter(s => s.structureType === STRUCTURE_TOWER &&
-    s.store.getUsedCapacity(RESOURCE_ENERGY) < s.store.getCapacity(RESOURCE_ENERGY) * 0.8);
-  if (towers.length) { work.action(creep, 'transfer', towers[0], 1, RESOURCE_ENERGY); return; }
+  if (builderReady && !creep.room.storage.store.getFreeCapacity(RESOURCE_ENERGY)) {
+    work.action(creep, 'build', sites[0], 3); return;
+  }
   if (pushRcl) {
     work.action(creep, 'upgradeController', creep.room.controller, 3); return;
   }

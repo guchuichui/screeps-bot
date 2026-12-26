@@ -14,6 +14,9 @@ module.exports.run = function (creep) {
     creep.memory.working = false;
   }
 
+  if (creep.spawning) return;
+  const economy = require('home.economy');
+  if (creep.memory.working) require('colony.work').releaseHarvest(creep);
   if (require('stage04.links').work(creep)) return;
 
   // If sources are temporarily empty, wait and retry while in collection mode.
@@ -27,6 +30,7 @@ module.exports.run = function (creep) {
       if (code === OK) { creep.memory.working = true; return; }
       if (code === ERR_NOT_IN_RANGE && moveToTarget(creep, storage) !== ERR_NO_PATH) return;
     }
+    if (economy.collect(creep)) return;
     const source = creep.pos.findClosestByPath(FIND_SOURCES_ACTIVE);
     if (source) {
       const result = creep.harvest(source);
@@ -53,6 +57,7 @@ module.exports.run = function (creep) {
     releaseTowerLock(creep, tower, true);
   }
 
+  if (require('colony.work').urgentUpgrade(creep)) return;
   const sites = containerPolicy.buildSites(creep.room).filter(site => {
     if (creep.room.name !== config.homeRoom || Game.shard?.name !== 'shard3') return true;
     if (config.homePlanB && site.structureType === STRUCTURE_EXTENSION &&
@@ -85,6 +90,7 @@ module.exports.run = function (creep) {
     if (result === ERR_NOT_IN_RANGE && moveToTarget(creep, repairTarget) !== ERR_NO_PATH) return;
   }
 
+  if (economy.buffer(creep)) return;
   const controller = creep.room.controller;
   if (controller) {
     const result = creep.upgradeController(controller);
