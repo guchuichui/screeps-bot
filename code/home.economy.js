@@ -17,6 +17,19 @@ exports.body = function (room, workers) {
   return Array(5).fill(WORK).concat(Array(6).fill(CARRY), Array(6).fill(MOVE));
 };
 
+// Reserve one surplus depositor after the road pass. Do not immediately
+// withdraw its delivery for optional work while accumulating the reserve.
+function stockpiling(room) {
+  const state = Memory.expansion?.stage04?.home;
+  return config.homeBlueprint && !config.homeConstructionHold && room.controller.level >= 7 &&
+    control.flag('autoRcl7') && control.flag('autoHomeMigration') &&
+    state?.migrationCheck?.tick >= Game.time-10 && !state.migration &&
+    room.storage?.store[RESOURCE_ENERGY] < config.homeMigrationReserve+1000 &&
+    state.migrationHealth?.upgradeAt >= Game.time-150 &&
+    room.controller.ticksToDowngrade >= 20000 && room.energyAvailable === room.energyCapacityAvailable &&
+    !room.find(FIND_HOSTILE_CREEPS).length && !room.find(FIND_HOSTILE_POWER_CREEPS).length;
+}
+
 function buffer(room) {
   const storage = room.storage;
   return storage?.my && storage.pos.x === plan.storage[0] && storage.pos.y === plan.storage[1] ? storage : null;
@@ -48,7 +61,7 @@ exports.collect = function (creep) {
   const result = work.harvest(creep, true);
   if (['NO_REACHABLE_HARVEST_SLOT', 'SOURCE_REGEN_WAIT'].includes(result.code)) {
     if (energy) creep.memory.working = true;
-    else if (available > config.homeSupportStorageReserve && creep.memory.harvestWaitSince && Game.time - creep.memory.harvestWaitSince >= 5) {
+    else if (available > config.homeSupportStorageReserve && !stockpiling(room) && creep.memory.harvestWaitSince && Game.time - creep.memory.harvestWaitSince >= 5) {
       const code = creep.withdraw(storage, RESOURCE_ENERGY);
       if (code === OK) {
         creep.memory.working = true;
@@ -65,14 +78,19 @@ exports.buffer = function (creep) {
   if (!enabled(room) || creep.memory.fromBuffer || room.energyAvailable < room.energyCapacityAvailable ||
       room.controller.ticksToDowngrade < 10000) return false;
   const storage = buffer(room);
-  if (!storage || storage.store[RESOURCE_ENERGY] >= config.homeSupportStorageReserve ||
+  const reserve = stockpiling(room) ? config.homeMigrationReserve + 1000 : config.homeSupportStorageReserve;
+  if (!storage || storage.store[RESOURCE_ENERGY] >= reserve ||
       !storage.store.getFreeCapacity(RESOURCE_ENERGY)) return false;
   // Only one depositor per trip, others continue upgrading.
   const owner = Game.creeps[room.memory.depositor];
   if (owner && owner.name !== creep.name && owner.room?.name === room.name &&
       owner.memory.working && owner.store[RESOURCE_ENERGY] > 0 && room.memory.depositUntil > Game.time) return false;
   const code = creep.transfer(storage, RESOURCE_ENERGY);
-  if (code === OK) { delete room.memory.depositor; return true; }
+  if (code === OK) {
+    room.memory.depositor = creep.name;
+    room.memory.depositUntil = Game.time+1;
+    return true;
+  }
   if (code !== ERR_NOT_IN_RANGE || creep.moveTo(storage, { range: 1, maxRooms: 1, reusePath: 5 }) === ERR_NO_PATH) return false;
   room.memory.depositor = creep.name;
   room.memory.depositUntil = Game.time + 3;

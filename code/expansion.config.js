@@ -1,4 +1,4 @@
-// Not deployed automatically: review and activate this code branch manually.
+// The stage04 branch deploys to agent-test after CI passes.
 // Runtime kill switch: Memory.expansion.emergencyStop = true
 module.exports = {
   enabled: true,
@@ -7,6 +7,8 @@ module.exports = {
   homeConstructionHold: false,
   homePlanB: true,
   homeBlueprint: true,
+  autoHomeMigration: true,
+  homeMigrationReserve: 30000,
   towerRoads: true,
   autoFortify: true,
   autoRcl7: true,

@@ -3,6 +3,7 @@ const control = require('expansion.control');
 const layout = require('stage04.layout');
 const target = require('home.blueprint');
 const current = require('stage04.plan-b');
+const migration = require('home.migration');
 const key = ([x, y]) => 50 * y + x;
 const matches = (o, p) => layout.same(o.pos, p);
 const tiles = Object.fromEntries(Object.entries(target).map(([type, points]) => [type, new Set(points.map(key))]));
@@ -41,6 +42,16 @@ exports.allowBuild = function (room, site) {
   if (!managed(room)) return true;
   if (!active(room) || !safe(room) || !planned(site) || room.energyAvailable < 3750) return false;
   if (['rampart','constructedWall'].includes(site.structureType) && !control.flag('autoFortify')) return false;
+  const state = Memory.expansion?.stage04?.home;
+  if (state?.migration) {
+    const job = state.migration;
+    if (site.structureType !== job.type || !matches(site,job.to) ||
+        room.find(FIND_MY_SPAWNS).some(s=>s.spawning)) return false;
+    // Recover lost capacity first. Expensive optional construction yields
+    // to upgrading if observed upgrade progress stops.
+    if (job.type === STRUCTURE_EXTENSION) return room.energyAvailable === room.energyCapacityAvailable;
+    if (!(state.migrationHealth?.upgradeAt >= Game.time-150)) return false;
+  }
   return site.structureType === STRUCTURE_RAMPART || surplus(room) &&
     !room.find(FIND_MY_SPAWNS).some(s=>s.spawning);
 };
@@ -67,9 +78,7 @@ function issue(data, state, type, tile, note, remove) {
   if (remove) {
     const wall = type === STRUCTURE_RAMPART && remove.structureType === STRUCTURE_WALL &&
       south.some(p => key(p) === key(tile)) && !remove.owner;
-    const link = type === STRUCTURE_ROAD && remove.structureType === STRUCTURE_LINK &&
-      x === 31 && y === 18 && remove.my && remove.cooldown === 0 && remove.store.getUsedCapacity() === 0;
-    if ((!wall && !link) || !matches(remove,tile) || remove.pos.roomName !== room.name ||
+    if (!wall || !matches(remove,tile) || remove.pos.roomName !== room.name ||
         !remove.id || Game.getObjectById(remove.id)?.id !== remove.id || !safe(room)) return 'RETIREMENT_BLOCKED';
     const code = remove.destroy();
     note('destroy', remove.structureType, tile, code, remove.id);
@@ -118,6 +127,13 @@ exports.run = function (data, state, defense, population, note, ready) {
   if (!safe(room)) return 'RCL_DOWNGRADE_OR_THREAT';
   const towers = data.structures.filter(o=>o.structureType === STRUCTURE_TOWER && layout.active(o));
   const spawns = data.structures.filter(o=>o.structureType === STRUCTURE_SPAWN && layout.active(o));
+  migration.observe(state, room);
+  const order = (type,p,remove) => {
+    state.target = { type, x:p[0], y:p[1] };
+    return issue(data,state,type,p,note,remove);
+  };
+  // A retired building owns the queue across resets, even if another road decays.
+  if (state.migration) return migration.resume(data,state,order,ready);
   if (spawns.length < 2 || !layout.active(room.storage) || towers.length < 3 ||
       population.workers < 4 || population.work < 10 || room.energyAvailable < 3750) return 'PRODUCTION_RESERVE';
   const full = room.energyAvailable === room.energyCapacityAvailable && !spawns.some(s=>s.spawning) &&
@@ -132,10 +148,6 @@ exports.run = function (data, state, defense, population, note, ready) {
   if (!ready || data.sites.some(s=>s.my) || Object.keys(Game.constructionSites).length >= 90) return 'SITE_WAIT';
   const canReplace = full && recent && state.economy.harvestedAt >= Game.time-150 && surplus(room) && towers.every(o=>o.store[RESOURCE_ENERGY]>=800) &&
     population.workers >= 6 && population.work >= 20 && state.linksReady;
-  const order = (type,p,remove) => {
-    state.target = { type, x:p[0], y:p[1] };
-    return issue(data,state,type,p,note,remove);
-  };
   // Put a paved route to the upgrade area first, even if an old defense
   // queue exhausted its retries. Do not reserve work for every worker.
   const free = (type,p) => {
@@ -180,21 +192,15 @@ exports.run = function (data, state, defense, population, note, ready) {
       defense.reason = result;
     }
   }
-  if (road && (rank(road)<12 || !state.linksReady)) return order(STRUCTURE_ROAD,road);
-  const link = existing(data,STRUCTURE_LINK,[31,18]);
+  if (road) return order(STRUCTURE_ROAD,road);
+  // Backoff or an exhausted retry budget is not evidence of a finished road.
+  if (!migration.roadsReady(data,state)) return 'ROAD_INCOMPLETE';
   const limit = CONTROLLER_STRUCTURES.link[room.controller.level];
   const links = data.structures.filter(s=>s.structureType===STRUCTURE_LINK);
   if (!existing(data,STRUCTURE_LINK,controllerTile) && layout.legal(data,controllerTile)) {
     if (links.length < limit && free(STRUCTURE_LINK,controllerTile)) {
       const result = order(STRUCTURE_LINK,controllerTile);
       if (result !== 'PATH_GUARD' && result !== 'TILE_BUSY') return result;
-    }
-    if (canReplace && link && links.length === limit && !room.lookForAt(LOOK_CREEPS,...controllerTile).length &&
-        layout.connected(data,[controllerTile],layout.component(data))) {
-      const counts = Memory.expansion.telemetryCounters?.links;
-      if (counts?.[link.id]?.verifiedSendEvents === 0 && core.slice(0,2).every(p =>
-        counts?.[existing(data,STRUCTURE_LINK,p).id]?.verifiedSendEvents > 0))
-        return order(STRUCTURE_ROAD,[31,18],link);
     }
   }
   // Respect live quotas at both levels. Never consume the last free slot
@@ -210,7 +216,6 @@ exports.run = function (data, state, defense, population, note, ready) {
       state.retries[type+'/'+key(tile)] = { attempts:0, next:Game.time+250 };
     }
   }
-  if (road) return order(STRUCTURE_ROAD,road);
   delete state.target;
-  return 'WAIT_SAFE_MIGRATION';
+  return migration.start(data,state,population,note,canReplace,core);
 };

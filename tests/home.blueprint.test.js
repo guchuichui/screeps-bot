@@ -21,11 +21,13 @@ function setup() {
   let id=0;
   const log=[];
   const asset=(type,x,y)=>({id:String(++id),structureType:type,pos:pos(x,y),my:!['road','constructedWall','terminalNode'].includes(type),
-    cooldown:0,hits:10000,hitsMax:10000,store:{energy:type==='tower'?900:0,
-      getUsedCapacity(){return this.energy;},getFreeCapacity(){return 800-this.energy;}},
+    cooldown:0,hits:10000,hitsMax:10000,store:{energy:type==='tower'?900:type==='extension'?100:0,
+      getCapacity(){return type==='extension'?100:800;},
+      getUsedCapacity(){return this.energy;},getFreeCapacity(){return this.getCapacity()-this.energy;}},
     destroy(){log.push(['destroy',type,x,y]);return 0;},
     repair(s){log.push(['repair',x,y,s.id]);return 0;},attack(){log.push(['attack']);},heal(){log.push(['heal']);}});
-  const sources=[{pos:pos(30,22)},{pos:pos(38,28)}];
+  w.Game.market={orders:{}};
+  const sources=[{id:'west',pos:pos(30,22)},{id:'east',pos:pos(38,28)}];
   Object.assign(room,{controller:{my:true,level:7,ticksToDowngrade:150000,pos:pos(17,37)},energyAvailable:5600,
     energyCapacityAvailable:5600,memory:{},getTerrain:()=>({get:(x,y)=>Number(live.terrain[50*y+x])}),
     structures:Object.entries(live.structures).flatMap(([t,points])=>points.map(p=>asset(t,...p))),
@@ -43,17 +45,22 @@ function setup() {
   for(const o of room.structures.filter(o=>o.structureType==='link'))links[o.id]={verifiedSendEvents:o.pos.x===31?0:100};
   w.Memory.expansion={tasks:{},telemetryCounters:{links,spawnEvents:[]},
     stage04:{home:{plan:'B_REVISION_03'},rooms:{},defense:{E22S36:{reason:'ATTEMPTS_EXHAUSTED'}}}};
+  const counters={};
   function tick(by=5){
     w.Game.time+=by;
+    w.Memory.expansion.telemetryCounters.harvestActors=sources.slice(0,room.oneSource?1:2).map(s=>({
+      sourceId:s.id,room:room.name,ownerConfirmed:true,tick:w.Game.time-1
+    }));
     w.Memory.expansion.telemetryCounters.rooms={E22S36:{epoch:'fixture',eventLogStatus:'covered',
-      lastEventTick:w.Game.time-1,ownedHarvestAmountEvents:w.Game.time*15}};
+      lastEventTick:w.Game.time-1,ownedHarvestAmountEvents:w.Game.time*15,
+      upgradeControlPointEvents:w.Game.time*3,economyRoleEvents:{worker:{deliveredEnergy:w.Game.time*10}},...counters}};
     w.load('stage04.autonomy').run();return w.Memory.expansion.stage04.home;
   }
   function complete([action,type,x,y]){
     if(action==='destroy')room.structures=room.structures.filter(o=>!(o.pos.x===x&&o.pos.y===y&&o.structureType===type));
     else room.structures.push(asset(type,x,y));
   }
-  return {w,room,asset,at,log,tick,complete};
+  return {w,room,asset,at,log,tick,complete,counters};
 }
 module.exports=function(){
   let passed=0;
@@ -91,6 +98,8 @@ module.exports=function(){
   test('RCL7 completes compatible work with no production loss and two protected exits before closing old gate',()=>{
     const f=setup(),{w,room,log,tick,complete,at}=f;
     let idle=0;
+    room.storage.store.energy=35000;
+    for(const i of [6,7]) w.Game.creeps['worker'+i]={...w.Game.creeps.worker0,name:'worker'+i};
     const layout=w.load('stage04.layout'),initial=layout.component(layout.snapshot(room));
     const destroyed=[];
     for(let i=0;i<225;i++){
@@ -116,7 +125,8 @@ module.exports=function(){
     assert.equal(home.progress.roads,110);assert.equal(w.Memory.expansion.stage04.defense.E22S36.built,49);
     assert.equal(room.find(112).length,2);assert.equal(room.structures.filter(o=>o.structureType==='extension').length,50);
     assert.equal(room.structures.filter(o=>o.structureType==='link').length,4);
-    assert.equal(home.reason,'WAIT_SAFE_MIGRATION');
+    assert.equal(home.reason,'MIGRATION_RECOVERY');
+    w.Memory.expansion.autoHomeMigration=false; // Isolate the additive RCL8 quota pass.
     room.controller.level=8;room.storage.store.energy=45000;
     const start=log.length;
     for(let i=0;i<50;i++){const l=log.length;tick();if(log.length>l)complete(log.at(-1));}
@@ -196,5 +206,6 @@ module.exports=function(){
     network.run(room,{});
     assert.deepEqual(out,[ctrl.id,at(31,33).id]);
   });
+  require('./home.migration.test')(setup,test);
   return passed;
 };
