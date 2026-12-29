@@ -19,7 +19,8 @@ function objects(room) {
   if (cacheTick === Game.time) return cached;
   cacheTick = Game.time;
   const links = room.find(FIND_MY_STRUCTURES).filter(o => o.structureType === STRUCTURE_LINK && layout.active(o));
-  const coordinates = config.homePlanB ? planB.links : plan.links;
+  const coordinates = config.homeBlueprint ?
+    [...planB.links.slice(0,3),require('home.construction').controllerTile] : config.homePlanB ? planB.links : plan.links;
   const endpoints = coordinates.map(tile => layout.at(links, tile, STRUCTURE_LINK));
   const storageTile = config.homePlanB ? planB.storage : [36, 16];
   cached = endpoints.slice(0, 3).every(Boolean) && layout.active(room.storage) && layout.same(room.storage.pos, storageTile) ?
@@ -33,7 +34,9 @@ exports.run = function (room, state) {
   const receivers = [network.hub, network.controller].filter(Boolean);
   const free = new Map(receivers.map(link => [link.id, link.store.getFreeCapacity(RESOURCE_ENERGY)]));
   const urgent = room.controller?.ticksToDowngrade < 3000;
-  if (urgent) receivers.reverse();
+  if (urgent || (config.homeBlueprint && network.controller && room.energyAvailable >= room.energyCapacityAvailable &&
+      room.storage.store[RESOURCE_ENERGY] >= config.homeSupportStorageReserve && network.controller.store[RESOURCE_ENERGY] < 400))
+    receivers.reverse();
   for (const source of network.senders) {
     if (source.cooldown !== 0) continue;
     for (const target of receivers) {
@@ -71,7 +74,7 @@ exports.work = function (creep) {
   if (!creep.memory.working && !creep.store[RESOURCE_ENERGY] &&
       network.controller?.store[RESOURCE_ENERGY] >= 50 &&
       creep.pos.getRangeTo(room.controller) <= 3 && use(creep, 'withdraw', network.controller)) {
-    creep.memory.working = true;
+    if (creep.pos.getRangeTo(network.controller) <= 1) creep.memory.working = true;
     return true;
   }
   const assigned = Game.creeps[state.hubWorker];

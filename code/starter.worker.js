@@ -2,6 +2,7 @@ const containerPolicy = require('colony.container-policy');
 const config = require('expansion.config');
 const plan = require('stage04.plan');
 const planB = require('stage04.plan-b');
+const construction = require('home.construction');
 // All-purpose colony worker. Old harvester/builder/upgrader creeps are
 // automatically migrated to this role by starter.colony.
 module.exports.run = function (creep) {
@@ -51,7 +52,7 @@ module.exports.run = function (creep) {
   }
 
   // Tower energy is not part of room spawn energy. A room-memory lock assigns
-  // one worker to one low-energy Tower until it reaches 80%.
+  // one worker to one low-energy Tower until it reaches its reserve.
   const tower = getTowerToRefill(creep);
   if (tower) {
     if (transferEnergy(creep, tower)) return;
@@ -61,6 +62,7 @@ module.exports.run = function (creep) {
   if (require('colony.work').urgentUpgrade(creep)) return;
   const sites = containerPolicy.buildSites(creep.room).filter(site => {
     if (creep.room.name !== config.homeRoom || Game.shard?.name !== 'shard3') return true;
+    if (construction.managed(creep.room)) return construction.allowBuild(creep.room, site);
     if (config.homePlanB && site.structureType === STRUCTURE_EXTENSION &&
         planB.obsoleteSites.some(([x, y]) => site.pos.x === x && site.pos.y === y)) return false;
     if (['lab','factory','terminal','extractor'].includes(site.structureType) &&
@@ -71,6 +73,10 @@ module.exports.run = function (creep) {
       site.structureType === STRUCTURE_ROAD ? plan.roads : site.structureType === STRUCTURE_LINK ? plan.links : [];
     return !tiles.some(([x, y]) => site.pos.x === x && site.pos.y === y);
   });
+  if (construction.managed(creep.room) && sites.length) {
+    if (maintenance.buildOne(creep, sites[0])) return;
+    sites.length = 0;
+  }
   const linkPriority = require('stage04.links').priority(creep.room, sites);
   if (linkPriority && maintenance.buildLink(creep, sites)) return;
   const site = closestByPriority(creep, linkPriority ? sites.filter(s => s.structureType !== STRUCTURE_LINK) : sites, sitePriority);
@@ -86,7 +92,7 @@ module.exports.run = function (creep) {
   if (managed && maintenance.run(creep)) return;
   const damaged = creep.room.find(FIND_STRUCTURES, {
     // Roads are neutral structures and are omitted by FIND_MY_STRUCTURES.
-    filter: s => (s.structureType === STRUCTURE_ROAD ? !managed : s.my) &&
+    filter: s => (s.structureType === STRUCTURE_ROAD ? !managed && !construction.roadDuty(creep.room) : s.my) &&
       containerPolicy.allows(creep.room, s.structureType) &&
       s.hits < s.hitsMax * repairThreshold(s) &&
       s.structureType !== STRUCTURE_WALL && s.structureType !== STRUCTURE_RAMPART,
@@ -154,11 +160,12 @@ function repairPriority(s) {
 function getTowerToRefill(creep) {
   const room = creep.room;
   let lock = room.memory.towerRefill;
+  const refill = construction.roadDuty(room) ? 0.9 : 0.8;
 
   if (lock) {
     const tower = Game.getObjectById(lock.towerId);
     const owner = Game.creeps[lock.creepName];
-    const threshold = tower && tower.store.getCapacity(RESOURCE_ENERGY) * 0.8;
+    const threshold = tower && tower.store.getCapacity(RESOURCE_ENERGY) * refill;
     if (!tower || !owner || owner.spawning || owner.room?.name !== room.name ||
         !owner.store[RESOURCE_ENERGY] || !(lock.until >= Game.time) || tower.store.getUsedCapacity(RESOURCE_ENERGY) >= threshold) {
       delete room.memory.towerRefill;
@@ -173,7 +180,7 @@ function getTowerToRefill(creep) {
 
   const towers = room.find(FIND_MY_STRUCTURES, {
     filter: s => s.structureType === STRUCTURE_TOWER &&
-      s.store.getUsedCapacity(RESOURCE_ENERGY) < s.store.getCapacity(RESOURCE_ENERGY) * 0.8 &&
+      s.store.getUsedCapacity(RESOURCE_ENERGY) < s.store.getCapacity(RESOURCE_ENERGY) * refill &&
       !isTowerTemporarilyBlocked(creep, s.id),
   });
   const target = creep.pos.findClosestByPath(towers);

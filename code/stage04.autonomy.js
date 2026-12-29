@@ -5,6 +5,7 @@ const planB = require('stage04.plan-b');
 const layout = require('stage04.layout');
 const network = require('stage04.links');
 const recovery = require('stage04.recovery');
+const construction = require('home.construction');
 
 function workers(room) {
   const ready = Object.values(Game.creeps).filter(c => c.room?.name === room.name &&
@@ -345,6 +346,16 @@ exports.run = function () {
         if (config.homeConstructionHold) {
           reconcile(state.home, layout.snapshot(room));
           state.home.reason = 'HOME_LAYOUT_CONFIRMATION_WAIT';
+        } else if (construction.managed(room)) {
+          const data = layout.snapshot(room);
+          reconcile(state.home, data);
+          const defense = state.defense ||= {};
+          if (state.home.plan !== 'E22S36_RCL8_85178759') {
+            defense[room.name] = {};
+            state.facilities = { reason: 'BLUEPRINT' };
+          }
+          state.home.reason = construction.run(data,state.home,defense[room.name] ||= {},workers(room),
+            (action,type,tile,code,id) => note(state.home,action,type,tile,code,id),actionReady(state.home));
         } else if (config.homePlanB) homeB(room, state.home, workers(room));
         else home(room, state.home, workers(room));
       }
@@ -352,7 +363,7 @@ exports.run = function () {
           state.home.phase === 'OPERATING' && state.home.reason === 'LINK_NETWORK_READY') && quiet(room)) network.run(room, state.home);
     } catch (error) { state.home.lastError = { tick: Game.time, reason: String(error.stack || error) }; }
   }
-  if (room && Game.time % 25 === 4 && config.homePlanB && !config.homeConstructionHold &&
+  if (room && !construction.managed(room) && Game.time % 25 === 4 && config.homePlanB && !config.homeConstructionHold &&
       control.flag('autoRcl7') && room.controller?.my && room.controller.level >= 7) {
     const facilities = state.facilities ||= {};
     try {
@@ -362,7 +373,7 @@ exports.run = function () {
   // Stagger the three geometry checks away from the regular planning tick.
   const names = [config.homeRoom, ...config.targetRooms];
   const next = Game.rooms[names[(Game.time % 5) - 1]];
-  if (next && control.flag('autoFortify')) {
+  if (next && !construction.managed(next) && control.flag('autoFortify')) {
     const defense = (state.defense ||= {})[next.name] ||= {};
     try {
       const reason = require('defense.perimeter').run(next, defense);

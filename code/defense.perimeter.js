@@ -23,7 +23,7 @@ function enabled(room) {
 // Only maintain neutral walls on the surveyed line. Never target unrelated walls.
 exports.enabled = enabled;
 exports.managedWall = (room, s) => s.structureType === STRUCTURE_WALL && enabled(room) &&
-  wallTiles[room.name].has(id(s.pos));
+  (require('home.construction').managed(room) ? require('home.construction').planned(s) : wallTiles[room.name].has(id(s.pos)));
 
 // Recheck against live geometry. One new wall may not disconnect any walkable
 // tile in the Spawn component other than the proposed tile itself.

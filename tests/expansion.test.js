@@ -436,4 +436,5 @@ passed += require('./harvest.balance.test')();
 passed += require('./perimeter.test')();
 passed += require('./rcl7.test')();
 passed += require('./maintenance.test')();
+passed += require('./home.blueprint.test')();
 console.log(`${passed} tests passed`);

@@ -129,6 +129,8 @@ module.exports.workerBody = workerBody;
 function runDefense(room) {
   const hostiles = room.find(FIND_HOSTILE_CREEPS);
   const towers = room.find(FIND_MY_STRUCTURES, { filter: s => s.structureType === STRUCTURE_TOWER });
+  const construction = require('home.construction');
+  const available = [], covered = new Set();
   for (const tower of towers) {
     if (!(tower.store?.getUsedCapacity(RESOURCE_ENERGY) >= 10)) continue;
     const target = hostiles.length ? tower.pos.findClosestByRange(hostiles) : null;
@@ -139,10 +141,24 @@ function runDefense(room) {
     // Repairs cost 10. Never spend the last 800 on maintenance. Combat and
     // healing above can use the entire reserve, even with a distant target.
     if (tower.store.getUsedCapacity(RESOURCE_ENERGY) < 810) continue;
-    const emergency = room.find(FIND_MY_STRUCTURES).filter(s => s.my && tower.pos.getRangeTo(s) <= 5 &&
+    const emergency = room.find(FIND_MY_STRUCTURES).filter(s => s.my && !covered.has(s.id) &&
+      (tower.pos.getRangeTo(s) <= 5 || construction.active(room) && s.structureType === STRUCTURE_RAMPART &&
+        construction.planned(s)) &&
       (s.structureType === STRUCTURE_RAMPART ? s.hits < 3000 :
         [STRUCTURE_SPAWN, STRUCTURE_STORAGE, STRUCTURE_TOWER].includes(s.structureType) && s.hits < s.hitsMax / 4))
       .sort((a, b) => a.hits - b.hits)[0];
-    if (emergency) tower.repair(emergency);
+    if (emergency) { tower.repair(emergency); covered.add(emergency.id); }
+    else available.push(tower);
+  }
+  if (available.length && !hostiles.length && construction.roadDuty(room) &&
+      !room.find(FIND_HOSTILE_POWER_CREEPS).length) {
+    // One repair intent per road. Spend energy from the closest ready Tower.
+    const roads = room.find(FIND_STRUCTURES).filter(s => s.structureType === STRUCTURE_ROAD &&
+      s.hits < s.hitsMax * 0.85).sort((a,b) => a.hits/a.hitsMax - b.hits/b.hitsMax);
+    for (const road of roads) {
+      if (!available.length) break;
+      available.sort((a,b) => a.pos.getRangeTo(road) - b.pos.getRangeTo(road));
+      available.shift().repair(road);
+    }
   }
 }

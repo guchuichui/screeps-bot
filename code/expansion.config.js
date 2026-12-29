@@ -6,6 +6,8 @@ module.exports = {
   homeRoom: 'E22S36',
   homeConstructionHold: false,
   homePlanB: true,
+  homeBlueprint: true,
+  towerRoads: true,
   autoFortify: true,
   autoRcl7: true,
   balanceHarvest: true,

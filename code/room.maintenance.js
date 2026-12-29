@@ -1,5 +1,6 @@
 const perimeter = require('defense.perimeter');
 const travel = require('expansion.travel');
+const construction = require('home.construction');
 
 // Both building and repairing work from range 3. A blocked target should
 // never keep a worker from attempting another job in this room.
@@ -30,6 +31,17 @@ function perform(creep, target, method, label) {
   return false;
 }
 
+exports.buildOne = function (creep, site) {
+  const room = creep.room, lease = room.memory.blueprintBuilder;
+  const owner = lease && Game.creeps[lease.name];
+  if (lease?.until >= Game.time && lease.id === site.id && owner?.room?.name === room.name &&
+      owner.memory.working && owner.store[RESOURCE_ENERGY] && owner.name !== creep.name) return false;
+  if (creep.name === Memory.expansion?.stage04?.home?.hubWorker || creep.ticksToLive < 20) return false;
+  if (!perform(creep, site, 'build', 'BUILD_' + site.structureType.toUpperCase())) return false;
+  room.memory.blueprintBuilder = { name: creep.name, id: site.id, until: Game.time + 2 };
+  return true;
+};
+
 exports.buildLink = function (creep, sites) {
   const links = sites.filter(s => s.structureType === STRUCTURE_LINK)
     .sort((a, b) => creep.pos.getRangeTo(a) - creep.pos.getRangeTo(b) || b.progress - a.progress);
@@ -44,6 +56,7 @@ exports.parallelLink = function (creep) {
       room.energyAvailable < room.energyCapacityAvailable * 0.55 || creep.ticksToLive < 25 ||
       room.find(FIND_HOSTILE_CREEPS).length || room.find(FIND_HOSTILE_POWER_CREEPS).length) return false;
   const sites = room.find(FIND_MY_CONSTRUCTION_SITES);
+  if (construction.managed(room)) return false;
   if (!require('stage04.links').priority(room, sites) || !sites.some(s => s.structureType === STRUCTURE_LINK) ||
       sites.some(s => [STRUCTURE_SPAWN, STRUCTURE_STORAGE].includes(s.structureType))) return false;
   const lease = room.memory.linkBuilder;
@@ -61,9 +74,9 @@ exports.parallelLink = function (creep) {
 };
 
 function priority(room, s) {
-  if (s.structureType === STRUCTURE_ROAD && s.hits < s.hitsMax * 0.8) return 1;
+  if (s.structureType === STRUCTURE_ROAD && !construction.roadDuty(room) && s.hits < s.hitsMax * 0.8) return 1;
   if (s.structureType === STRUCTURE_RAMPART && s.my) {
-    if (s.hits < 3000) return 0;
+    if (s.hits < 3000 || (construction.managed(room) && construction.planned(s) && s.hits < 10000)) return 0;
     if (s.hits < (room.controller.level >= 6 ? 100000 : 10000)) return 2;
   }
   if (perimeter.managedWall(room, s) && s.hits < (room.storage?.store[RESOURCE_ENERGY] >= 50000 ? 50000 : 10000))
@@ -93,6 +106,11 @@ exports.run = function (creep) {
     owner.memory.working && owner.store[RESOURCE_ENERGY] > 0;
   if (valid && lease.name !== creep.name) return false;
   let target = valid && Game.getObjectById(lease.id);
+  if (construction.managed(room)) {
+    const weak = room.find(FIND_MY_STRUCTURES).filter(s => s.structureType === STRUCTURE_RAMPART &&
+      construction.planned(s) && s.hits < 10000).sort((a,b)=>a.hits-b.hits)[0];
+    if (weak && (!target || target.structureType !== STRUCTURE_RAMPART || target.hits >= 10000)) target = weak;
+  }
   if (!target || target.pos.roomName !== room.name || !Number.isFinite(priority(room, target))) {
     const blocked = creep.memory.workBlock;
     target = room.find(FIND_STRUCTURES)
