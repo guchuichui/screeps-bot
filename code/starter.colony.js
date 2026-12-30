@@ -128,8 +128,11 @@ module.exports.workerBody = workerBody;
 
 function runDefense(room) {
   const hostiles = room.find(FIND_HOSTILE_CREEPS);
-  const towers = room.find(FIND_MY_STRUCTURES, { filter: s => s.structureType === STRUCTURE_TOWER });
+  const structures = room.find(FIND_MY_STRUCTURES);
+  const towers = structures.filter(s => s.structureType === STRUCTURE_TOWER && (!s.isActive || s.isActive()));
   const construction = require('home.construction');
+  const maintenance = require('room.maintenance');
+  const ramparts = maintenance.towerDuty(room);
   const available = [], covered = new Set();
   for (const tower of towers) {
     if (!(tower.store?.getUsedCapacity(RESOURCE_ENERGY) >= 10)) continue;
@@ -141,13 +144,17 @@ function runDefense(room) {
     // Repairs cost 10. Never spend the last 800 on maintenance. Combat and
     // healing above can use the entire reserve, even with a distant target.
     if (tower.store.getUsedCapacity(RESOURCE_ENERGY) < 810) continue;
-    const emergency = room.find(FIND_MY_STRUCTURES).filter(s => s.my && !covered.has(s.id) &&
-      (tower.pos.getRangeTo(s) <= 5 || construction.active(room) && s.structureType === STRUCTURE_RAMPART &&
+    const emergency = structures.filter(s => s.my && !covered.has(s.id) && !maintenance.claimed(s) &&
+      (tower.pos.getRangeTo(s) <= 5 || ramparts && s.structureType === STRUCTURE_RAMPART && s.hits <= 300 ||
+        construction.active(room) && s.structureType === STRUCTURE_RAMPART &&
         construction.planned(s)) &&
       (s.structureType === STRUCTURE_RAMPART ? s.hits < 3000 :
         [STRUCTURE_SPAWN, STRUCTURE_STORAGE, STRUCTURE_TOWER].includes(s.structureType) && s.hits < s.hitsMax / 4))
       .sort((a, b) => a.hits - b.hits)[0];
-    if (emergency) { tower.repair(emergency); covered.add(emergency.id); }
+    if (emergency) {
+      if (tower.repair(emergency) === OK) maintenance.mark(emergency);
+      covered.add(emergency.id);
+    }
     else available.push(tower);
   }
   if (available.length && !hostiles.length && construction.roadDuty(room) &&
@@ -160,5 +167,16 @@ function runDefense(room) {
       available.sort((a,b) => a.pos.getRangeTo(road) - b.pos.getRangeTo(road));
       available.shift().repair(road);
     }
+  }
+  // One routine repair per room and tick, after combat, triage and existing
+  // road service. Never target a wall or a rampart still being commissioned.
+  if (ramparts && available.length && !hostiles.length && !room.find(FIND_HOSTILE_POWER_CREEPS).length &&
+      room.energyAvailable >= Math.max(500,room.energyCapacityAvailable*0.5) &&
+      room.controller.ticksToDowngrade >= 5000) {
+    const weakest = structures.filter(s => maintenance.towerTarget(room,s) && !maintenance.claimed(s))
+      .sort((a,b) => a.hits-b.hits)[0];
+    if (!weakest) return;
+    const nearest = available.sort((a,b) => a.pos.getRangeTo(weakest)-b.pos.getRangeTo(weakest))[0];
+    if (nearest.repair(weakest) === OK) maintenance.mark(weakest);
   }
 }

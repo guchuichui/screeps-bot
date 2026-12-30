@@ -48,8 +48,10 @@ exports.run = function (creep) {
   if (mayBuild && sites.length) {
     work.action(creep, 'build', sites[0], 3); return;
   }
+  const refill = require('room.maintenance').towerDuty(creep.room) ? 0.9 : 0.8;
   const towers = creep.room.find(FIND_MY_STRUCTURES).filter(s => s.structureType === STRUCTURE_TOWER &&
-    s.store.getUsedCapacity(RESOURCE_ENERGY) < s.store.getCapacity(RESOURCE_ENERGY) * 0.8);
+    s.store.getUsedCapacity(RESOURCE_ENERGY) < s.store.getCapacity(RESOURCE_ENERGY) * refill)
+    .sort((a,b) => a.store[RESOURCE_ENERGY] - b.store[RESOURCE_ENERGY]);
   if (towers.length) { work.action(creep, 'transfer', towers[0], 1, RESOURCE_ENERGY); return; }
   if (creep.memory.role === 'colonyHarvester') {
     const storage = creep.room.find(FIND_STRUCTURES).filter(s =>

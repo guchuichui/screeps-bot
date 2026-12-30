@@ -1,6 +1,26 @@
 const perimeter = require('defense.perimeter');
 const travel = require('expansion.travel');
 const construction = require('home.construction');
+const control = require('expansion.control');
+
+// Use observed hits, including after resets and damage. No permanent job
+// assignment to a particular gate, worker, or tower.
+const handoff = 10000;
+const goal = room => room.controller.level >= 6 ? 100000 : 10000;
+const towerDuty = room => perimeter.enabled(room) && control.flag('towerRamparts');
+exports.towerDuty = towerDuty;
+exports.towerTarget = (room,s) => s.my && s.structureType === STRUCTURE_RAMPART &&
+  s.hits >= handoff && s.hits < Math.min(goal(room),s.hitsMax);
+
+// Home workers act before towers, colony workers afterwards. Share accepted
+// intents for this tick so an emergency repair never spends twice.
+let repairTick;
+const repairs = new Set();
+exports.claimed = s => repairTick === Game.time && repairs.has(s.id);
+exports.mark = s => {
+  if (repairTick !== Game.time) { repairTick = Game.time; repairs.clear(); }
+  repairs.add(s.id);
+};
 
 // Both building and repairing work from range 3. A blocked target should
 // never keep a worker from attempting another job in this room.
@@ -9,6 +29,7 @@ function perform(creep, target, method, label) {
   if (mem.workBlock && mem.workBlock.id === target.id && mem.workBlock.until > Game.time) return false;
   const code = creep[method](target);
   if (code === OK) {
+    if (method === 'repair' && target.structureType === STRUCTURE_RAMPART) exports.mark(target);
     delete mem.workApproach;
     travel.record(creep, label, code);
     return true;
@@ -73,11 +94,12 @@ exports.parallelLink = function (creep) {
   return true;
 };
 
-function priority(room, s) {
+function priority(room, s, towerAvailable) {
   if (s.structureType === STRUCTURE_ROAD && !construction.roadDuty(room) && s.hits < s.hitsMax * 0.8) return 1;
   if (s.structureType === STRUCTURE_RAMPART && s.my) {
-    if (s.hits < 3000 || (construction.managed(room) && construction.planned(s) && s.hits < 10000)) return 0;
-    if (s.hits < (room.controller.level >= 6 ? 100000 : 10000)) return 2;
+    if (exports.claimed(s)) return Infinity;
+    if (s.hits < handoff) return 0;
+    if (!towerAvailable && s.hits < goal(room)) return 2;
   }
   if (perimeter.managedWall(room, s) && s.hits < (room.storage?.store[RESOURCE_ENERGY] >= 50000 ? 50000 : 10000))
     return s.hits < 3000 ? 0 : 2;
@@ -105,17 +127,20 @@ exports.run = function (creep) {
   const valid = lease && lease.until >= Game.time && owner?.room?.name === room.name &&
     owner.memory.working && owner.store[RESOURCE_ENERGY] > 0;
   if (valid && lease.name !== creep.name) return false;
+  const towerAvailable = towerDuty(room) && room.find(FIND_MY_STRUCTURES)
+    .some(o => o.structureType === STRUCTURE_TOWER && (!o.isActive || o.isActive()));
+  const rank = s => priority(room, s, towerAvailable);
   let target = valid && Game.getObjectById(lease.id);
   if (construction.managed(room)) {
     const weak = room.find(FIND_MY_STRUCTURES).filter(s => s.structureType === STRUCTURE_RAMPART &&
       construction.planned(s) && s.hits < 10000).sort((a,b)=>a.hits-b.hits)[0];
     if (weak && (!target || target.structureType !== STRUCTURE_RAMPART || target.hits >= 10000)) target = weak;
   }
-  if (!target || target.pos.roomName !== room.name || !Number.isFinite(priority(room, target))) {
+  if (!target || target.pos.roomName !== room.name || !Number.isFinite(rank(target))) {
     const blocked = creep.memory.workBlock;
     target = room.find(FIND_STRUCTURES)
-      .filter(s => Number.isFinite(priority(room, s)) && !(blocked && blocked.id === s.id && blocked.until > Game.time))
-      .sort((a, b) => priority(room, a) - priority(room, b) ||
+      .filter(s => Number.isFinite(rank(s)) && !(blocked && blocked.id === s.id && blocked.until > Game.time))
+      .sort((a, b) => rank(a) - rank(b) ||
         Math.floor(a.hits / 3000) - Math.floor(b.hits / 3000) ||
         creep.pos.getRangeTo(a) - creep.pos.getRangeTo(b))[0];
   }

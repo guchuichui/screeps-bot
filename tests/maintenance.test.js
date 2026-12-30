@@ -137,12 +137,12 @@ module.exports = function () {
     a.store.energy = 0; w.Game.time++;
     run(b); assert.deepEqual(actions.at(-1), ['build', 'L1']);
   });
-  test('Tower protects 800 energy and only intervenes in nearby emergencies', () => {
+  test('Tower protects 800 energy and only intervenes in nearby emergencies or critically weak distant gates', () => {
     const { w, room, actions, make } = fixture(-1);
     let energy = 809, range = 5;
     const tower = { ...make('tower', 'tower', 100000), store: { getUsedCapacity: () => energy },
       pos: { getRangeTo: () => range }, repair: s => actions.push(s.id) };
-    const gate = make('gate', 'rampart', 1);
+    const gate = make('gate', 'rampart', 301);
     room.structures.push(tower, gate);
     const colony = w.load('starter.colony');
     colony.run(); energy = 810; range = 6; colony.run();
@@ -152,13 +152,69 @@ module.exports = function () {
     room.structures.push(make('spawn', 'spawn', 500));
     colony.run();
     assert.deepEqual(actions, ['gate', 'spawn']);
+    range = 24; gate.hits = 1; colony.run();
+    assert.equal(actions.at(-1), 'gate');
+  });
+  for (const i of [-1,0,1]) test('creep builds and reinforces, then nearest Tower takes over in E22S3'+(7+i),()=>{
+    const {w,room,run,unit,actions,make,road,wall}=fixture(i);
+    road.hits=road.hitsMax;wall.hits=wall.hitsMax;
+    const a=unit('builder');
+    const tower=(id,range)=>({...make(id,'tower',100000),pos:{getRangeTo:()=>range},
+      store:{energy:950,getCapacity:()=>1000,getUsedCapacity(){return this.energy;}},
+      repair(s){actions.push([id,s.id]);return 0;}});
+    const near=tower('near',8),far=tower('far',18);
+    room.structures.push(far,near);
+    const gate=make('gate','rampart',9999);
+    room.sites.push(gate);
+    run(a);assert.deepEqual(actions.pop(),['build','gate']);
+    room.sites=[];room.structures.push(gate);
+    const maintenance=w.load('room.maintenance'),colony=w.load('starter.colony');
+    assert(maintenance.run(a));assert.deepEqual(actions.pop(),['repair','gate']);
+    w.Game.time++;gate.hits=10000;
+    assert(!maintenance.run(a));
+    // Exercise towers separately from the native role loop.
+    delete w.Game.creeps.builder;
+    colony.run();assert.deepEqual(actions,[['near','gate']]);actions.length=0;
+    w.Game.time++;gate.hits=99999;room.structures.push(make('weaker','rampart',60000));
+    colony.run();assert.deepEqual(actions,[['near','weaker']]);actions.length=0;
+    room.structures.pop();w.Game.time++;gate.hits=100000;colony.run();
+    assert.equal(actions.length,0);
+    gate.hits=80000;far.store.energy=near.store.energy=809;colony.run();
+    assert.equal(actions.length,0);
+    w.Game.creeps.builder=a;
+    run(a);assert.equal(actions.pop()[0],'transfer');
+    delete w.Game.creeps.builder;
+    far.store.energy=near.store.energy=950;
+    w.Memory.expansion.towerRamparts=false;
+    colony.run();assert.equal(actions.length,0);
+    assert(maintenance.run(a));assert.deepEqual(actions.pop(),['repair','gate']);
+  });
+  test('no double repair in either execution order, no routine work during shortage, pause or downgrade',()=>{
+    const {w,room,actions,make,unit,road,wall}=fixture(-1);
+    road.hits=road.hitsMax;wall.hits=wall.hitsMax;
+    const gate=make('gate','rampart',1),a=unit('a');
+    delete w.Game.creeps.a;
+    const tower={...make('tower','tower',100000),store:{getUsedCapacity:()=>950},
+      pos:{getRangeTo:()=>1},repair(s){actions.push(['tower',s.id]);return 0;}};
+    room.structures.push(tower,gate);
+    const m=w.load('room.maintenance'),colony=w.load('starter.colony');
+    assert(m.run(a));colony.run();assert.deepEqual(actions,[['repair','gate']]);
+    w.Game.time++;colony.run();assert(!m.run(a));assert.equal(actions.length,2);
+    w.Game.time++;gate.hits=50000;room.energyAvailable=300;colony.run();
+    room.energyAvailable=2000;room.controller.ticksToDowngrade=4000;colony.run();
+    room.controller.ticksToDowngrade=30000;w.Memory.expansion.stage04Paused=true;colony.run();
+    assert.equal(actions.length,2);
+    w.Memory.expansion.stage04Paused=false;tower.isActive=()=>false;
+    assert(m.run(a));assert.deepEqual(actions.pop(),['repair','gate']);
   });
   test('count confirmed repairs by actor, preserve missing energy and avoid duplicate ticks', () => {
     const { w, room, unit, make } = fixture(1);
     w.setGlobal('EVENT_REPAIR', 4); w.setGlobal('EVENT_HARVEST', 5);
     room.structures.push(make('tower', 'tower', 10000), unit('c'));
     room.structures.at(-1).id = 'c';
+    room.structures.push(make('ramp','rampart',90000));
     room.getEventLog = () => [
+      { event: 4, objectId: 'tower', data: { targetId: 'ramp', amount: 200, energySpent: 10 } },
       { event: 4, objectId: 'tower', data: { targetId: 'wall', amount: 800, energySpent: 10 } },
       { event: 4, objectId: 'c', data: { targetId: 'road', amount: 100 } }];
     const metrics = w.load('telemetry.metrics');
@@ -166,8 +222,10 @@ module.exports = function () {
     const counts = w.Memory.expansion.telemetryCounters.rooms[room.name].repairs;
     assert.equal(counts.creep.missingEnergy, 1);
     assert.equal(counts.creep.last.type, 'road');
-    assert.equal(counts.tower.energy, 10);
-    assert.equal(counts.tower.hits, 800);
+    assert.equal(counts.tower.energy, 20);
+    assert.equal(counts.tower.hits, 1000);
+    assert.equal(counts.tower.rampartEvents,1);
+    assert.equal(counts.tower.rampartHits,200);
   });
   return passed;
 };

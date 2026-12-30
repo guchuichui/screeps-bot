@@ -88,6 +88,10 @@ function eventLog(data, row, room, sources) {
           group.roadEvents = (group.roadEvents || 0) + 1;
           group.roadHits = (group.roadHits || 0) + value.amount;
           group.lastRoadTick = Game.time - 1;
+          } else if (structure?.structureType === STRUCTURE_RAMPART) {
+            group.rampartEvents = (group.rampartEvents || 0) + 1;
+            group.rampartHits = (group.rampartHits || 0) + value.amount;
+            group.lastRampartTick = Game.time - 1;
         }
         group.events++;
         group.hits += value.amount;

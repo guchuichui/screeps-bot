@@ -160,7 +160,7 @@ function repairPriority(s) {
 function getTowerToRefill(creep) {
   const room = creep.room;
   let lock = room.memory.towerRefill;
-  const refill = construction.roadDuty(room) ? 0.9 : 0.8;
+  const refill = construction.roadDuty(room) || require('room.maintenance').towerDuty(room) ? 0.9 : 0.8;
 
   if (lock) {
     const tower = Game.getObjectById(lock.towerId);

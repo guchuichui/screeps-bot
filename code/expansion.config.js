@@ -10,6 +10,7 @@ module.exports = {
   autoHomeMigration: true,
   homeMigrationReserve: 30000,
   towerRoads: true,
+  towerRamparts: true,
   autoFortify: true,
   autoRcl7: true,
   balanceHarvest: true,
