@@ -17,6 +17,7 @@ exports.run = function (creep) {
     delete creep.memory.harvestSlotUntil;
     return;
   }
+  const buffer = require('e37.construction').buffer(creep.room);
   if (!creep.memory.working) {
     if (salvage.collect(creep, { withdrawOnly: true })) {
       delete creep.memory.harvestSlotUntil;
@@ -26,7 +27,11 @@ exports.run = function (creep) {
       work.releaseHarvest(creep);
       return;
     }
-    if (creep.memory.role === 'colonyHarvester') work.harvest(creep);
+    if (buffer && creep.memory.role !== 'colonyHarvester' && !creep.room.storage &&
+        buffer.store[RESOURCE_ENERGY] > 0) {
+      work.releaseHarvest(creep);
+      work.action(creep, 'withdraw', buffer, 1, RESOURCE_ENERGY);
+    } else if (creep.memory.role === 'colonyHarvester') work.harvest(creep);
     else work.collect(creep);
     return;
   }
@@ -54,7 +59,8 @@ exports.run = function (creep) {
     .sort((a,b) => a.store[RESOURCE_ENERGY] - b.store[RESOURCE_ENERGY]);
   if (towers.length) { work.action(creep, 'transfer', towers[0], 1, RESOURCE_ENERGY); return; }
   if (creep.memory.role === 'colonyHarvester') {
-    const storage = creep.room.find(FIND_STRUCTURES).filter(s =>
+    const storage = buffer ? (buffer.store.getFreeCapacity(RESOURCE_ENERGY) > 0 ? [buffer] : []) :
+      creep.room.find(FIND_STRUCTURES).filter(s =>
       (s.structureType === STRUCTURE_CONTAINER || s.my && s.structureType === STRUCTURE_STORAGE) &&
       containerPolicy.allows(creep.room, s.structureType) && s.store && s.store.getFreeCapacity(RESOURCE_ENERGY) > 0);
     const target = creep.pos.findClosestByPath(storage);

@@ -373,6 +373,22 @@ exports.run = function () {
   // Stagger the three geometry checks away from the regular planning tick.
   const names = [config.homeRoom, ...config.targetRooms];
   const next = Game.rooms[names[(Game.time % 5) - 1]];
+  if (next && require('e37.construction').managed(next)) {
+    const status = (state.rooms[next.name] ||= {}).blueprint ||= {};
+    const defense = (state.defense ||= {})[next.name] ||= {};
+    defense.reason = 'E37_BLUEPRINT';
+    defense.tick = Game.time;
+    try {
+      const data = layout.snapshot(next);
+      reconcile(status, data);
+      status.reason = require('e37.construction').run(data, status, actionReady(status),
+        (action,type,tile,code,id) => note(status,action,type,tile,code,id));
+    } catch (error) {
+      status.reason = 'BLUEPRINT_ERROR';
+      status.lastError = { tick: Game.time, reason: String(error.stack || error) };
+    }
+    return;
+  }
   if (next && !construction.managed(next) && control.flag('autoFortify')) {
     const defense = (state.defense ||= {})[next.name] ||= {};
     try {
