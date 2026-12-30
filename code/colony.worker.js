@@ -17,7 +17,7 @@ exports.run = function (creep) {
     delete creep.memory.harvestSlotUntil;
     return;
   }
-  const buffer = require('e37.construction').buffer(creep.room);
+  const buffer = require('colony.construction').buffer(creep.room);
   if (!creep.memory.working) {
     if (salvage.collect(creep, { withdrawOnly: true })) {
       delete creep.memory.harvestSlotUntil;
@@ -58,6 +58,10 @@ exports.run = function (creep) {
     s.store.getUsedCapacity(RESOURCE_ENERGY) < s.store.getCapacity(RESOURCE_ENERGY) * refill)
     .sort((a,b) => a.store[RESOURCE_ENERGY] - b.store[RESOURCE_ENERGY]);
   if (towers.length) { work.action(creep, 'transfer', towers[0], 1, RESOURCE_ENERGY); return; }
+  // A completed fortification no longer counts as a site. Keep one
+  // harvester available for the handoff even when the builder has expired.
+  if (home==='E22S38' && creep.memory.role==='colonyHarvester' && !sites.length &&
+      creep.room.controller.level>=7 && helpFortify(creep)) return;
   if (creep.memory.role === 'colonyHarvester') {
     const storage = buffer ? (buffer.store.getFreeCapacity(RESOURCE_ENERGY) > 0 ? [buffer] : []) :
       creep.room.find(FIND_STRUCTURES).filter(s =>
@@ -80,6 +84,14 @@ exports.run = function (creep) {
   if (damaged && creep.memory.role !== 'colonyUpgrader') { work.action(creep, 'repair', damaged, 3); return; }
   work.action(creep, 'upgradeController', creep.room.controller, 3);
 };
+
+function helpFortify(creep) {
+  const state=Memory.expansion?.stage04?.rooms?.E22S38?.blueprint;
+  if (state?.reason!=='FORTIFY_FIRST' || !state.job ||
+      !require('expansion.control').hasCpu() ||
+      !require('expansion.control').flag('e22s38Blueprint')) return false;
+  return require('room.maintenance').run(creep);
+}
 
 function haul(creep) {
   const storage = creep.room.storage;

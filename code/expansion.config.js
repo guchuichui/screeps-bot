@@ -16,6 +16,7 @@ module.exports = {
   balanceHarvest: true,
   e22s37Growth: true,
   e22s37Blueprint: true,
+  e22s38Blueprint: true,
   targetRooms: ['E22S37', 'E22S38'],
   mode: 'emergency',
   autoClaim: true,

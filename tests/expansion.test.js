@@ -438,4 +438,5 @@ passed += require('./rcl7.test')();
 passed += require('./maintenance.test')();
 passed += require('./home.blueprint.test')();
 passed += require('./e37.blueprint.test')();
+passed += require('./e38.blueprint.test')();
 console.log(`${passed} tests passed`);

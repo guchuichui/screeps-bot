@@ -24,7 +24,7 @@ function enabled(room) {
 exports.enabled = enabled;
 exports.managedWall = (room, s) => s.structureType === STRUCTURE_WALL && enabled(room) &&
   (require('home.construction').managed(room) ? require('home.construction').planned(s) :
-    wallTiles[room.name].has(id(s.pos)) || require('e37.construction').plannedWall(room,s));
+    wallTiles[room.name].has(id(s.pos)) || require('colony.construction').plannedWall(room,s));
 
 // Recheck against live geometry. One new wall may not disconnect any walkable
 // tile in the Spawn component other than the proposed tile itself.
@@ -42,7 +42,7 @@ function adjacent(seen, x, y) {
 }
 
 exports.run = function (room, state) {
-  if (require('e37.construction').managed(room)) return 'E37_BLUEPRINT';
+  if (require('colony.construction').managed(room)) return room.name === 'E22S38' ? 'E38_BLUEPRINT' : 'E37_BLUEPRINT';
   if (!enabled(room) || !control.hasCpu() || Game.time < (state.nextAt || 0)) return;
   state.tick = Game.time;
   state.nextAt = Game.time + 20;

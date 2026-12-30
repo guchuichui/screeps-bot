@@ -373,16 +373,27 @@ exports.run = function () {
   // Stagger the three geometry checks away from the regular planning tick.
   const names = [config.homeRoom, ...config.targetRooms];
   const next = Game.rooms[names[(Game.time % 5) - 1]];
-  if (next && require('e37.construction').managed(next)) {
+  if (next && require('colony.construction').managed(next)) {
     const status = (state.rooms[next.name] ||= {}).blueprint ||= {};
     const defense = (state.defense ||= {})[next.name] ||= {};
-    defense.reason = 'E37_BLUEPRINT';
+    defense.reason = next.name === 'E22S38' ? 'E38_BLUEPRINT' : 'E37_BLUEPRINT';
     defense.tick = Game.time;
     try {
+      if (next.name === 'E22S38' && !status.pending && !actionReady(status) &&
+          status.level === next.controller.level) return;
+      const start = Game.cpu.getUsed();
       const data = layout.snapshot(next);
+      if (next.name === 'E22S38') {
+        const ceiling = Math.min(start + 1.5, Math.min(Game.cpu.limit, Game.cpu.tickLimit) * config.maxCpuFraction);
+        data.budget = () => Game.cpu.getUsed() < ceiling;
+      }
       reconcile(status, data);
-      status.reason = require('e37.construction').run(data, status, actionReady(status),
+      status.reason = require('colony.construction').run(data, status, actionReady(status),
         (action,type,tile,code,id) => note(status,action,type,tile,code,id));
+      if (data.budget) {
+        status.lastCpu = Game.cpu.getUsed()-start;
+        status.checkedAt = Game.time;
+      }
     } catch (error) {
       status.reason = 'BLUEPRINT_ERROR';
       status.lastError = { tick: Game.time, reason: String(error.stack || error) };

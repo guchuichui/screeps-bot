@@ -6,7 +6,7 @@ const legacyPlanner = require('starter.planner');
 const layout = require('stage04.layout');
 
 exports.run = function (room, colony) {
-  if (require('e37.construction').managed(room)) return;
+  if (require('colony.construction').managed(room)) return;
   if (control.stopped() || !control.flag('autoBootstrap') || !control.hasCpu() || Game.time < (colony.nextPlanAt || 0)) return;
   if (!room.controller.my || room.find(FIND_HOSTILE_CREEPS).length) return;
   colony.nextPlanAt = Game.time + config.localPlanningInterval;
@@ -58,7 +58,7 @@ exports.run = function (room, colony) {
       if (slot) { create(slot.x, slot.y, STRUCTURE_CONTAINER); return; }
     }
   }
-  if (require('e37.construction').reserveLayout(room)) return;
+  if (require('colony.construction').reserveLayout(room)) return;
   if (colony.state === 'STABLE' && level >= 4 && control.hasCpu()) {
     // Reuse the existing higher-RCL planner only after the bootstrap economy is healthy.
     legacyPlanner.run(room); return;

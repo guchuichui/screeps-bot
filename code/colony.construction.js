@@ -1,33 +1,38 @@
-const {target, retire} = require('e37.blueprint');
+const plans = {
+  E22S37: {...require('e37.blueprint'), flag:'e22s37Blueprint', source:[12,30], controller:[15,6]},
+  E22S38: {...require('e38.blueprint'), flag:'e22s38Blueprint', source:[11,29], controller:[25,18]}
+};
 const layout = require('stage04.layout');
 const control = require('expansion.control');
-const name = 'E22S37';
+
 const key = ([x,y]) => 50*y+x;
 const has = (list,p) => list?.some(t => key(t) === key(p));
 const neutral = t => t === 'road' || t === 'constructedWall';
 const limit = (room,t) => CONTROLLER_STRUCTURES[t]?.[room.controller.level] || 0;
 const energy = o => o?.store?.[RESOURCE_ENERGY] || 0;
-const owned = room => room.name === name && Game.shard?.name === 'shard3' && room.controller?.my;
+const owned = room => (room.name==='E22S37' || room.name==='E22S38') && Game.shard?.name === 'shard3' && room.controller?.my;
 const managed = room => owned(room) && room.controller.level >= 7;
 exports.managed = managed;
 // Do not let radius planning fill future blueprint tiles with Labs or Terminal.
-exports.reserveLayout = room => owned(room) && room.controller.level === 6 && control.flag('e22s37Blueprint');
-exports.plannedWall = (room,s) => managed(room) && has(target.constructedWall,[s.pos.x,s.pos.y]);
+exports.reserveLayout = room => owned(room) && room.controller.level === 6 && control.flag(plans[room.name].flag);
+exports.plannedWall = (room,s) => managed(room) && has(plans[room.name].target.constructedWall,[s.pos.x,s.pos.y]);
 function enabled(room) {
   return managed(room) && !control.stopped() && !Memory.expansion?.stage04Paused &&
-    !Memory.expansion?.tasks?.['E22S36:E22S37']?.paused &&
-    ['autoBootstrap','autoRcl7','e22s37Blueprint'].every(control.flag);
+    !Memory.expansion?.tasks?.['E22S36:'+room.name]?.paused &&
+    ['autoBootstrap','autoRcl7',plans[room.name].flag].every(control.flag);
 }
 
 // During the warehouse move only, harvesters deposit in Terminal. Consumers
 // spend the old stock first, then use the reserve while rebuilding.
 exports.buffer = function(room) {
-  if (!enabled(room) || !Memory.expansion?.stage04?.rooms?.E22S37?.blueprint?.drain) return;
+  if (!Memory.expansion?.stage04?.rooms?.[room.name]?.blueprint?.drain || !enabled(room)) return;
+  const {target,retire}=plans[room.name];
   if (room.storage && !layout.same(room.storage.pos,retire.storage[0])) return;
   if (layout.active(room.terminal) && layout.same(room.terminal.pos,target.terminal[0])) return room.terminal;
 };
 
 function healthy(room,s) {
+  const name=room.name;
   const row = Memory.expansion.telemetryCounters?.rooms?.[name];
   const prev = s.health;
   const h = {tick:Game.time,epoch:row?.epoch,harvest:row?.ownedHarvestAmountEvents,
@@ -44,7 +49,7 @@ function healthy(room,s) {
     return false;
   }
   s.health = h;
-  if (prev?.epoch !== h.epoch || prev.tick < Game.time-15 || metrics.some(k => prev[k]>h[k])) return false;
+  if (prev?.epoch !== h.epoch || prev.tick < Game.time-(name==='E22S38'?35:15) || metrics.some(k => prev[k]>h[k])) return false;
   for (const k of metrics) h[k+'At'] = prev[k]<h[k] ? Game.time : prev[k+'At'];
   return metrics.every(k=>h[k+'At'] >= Game.time-200);
 }
@@ -58,6 +63,7 @@ function adjacent(seen,[x,y],range=1) {
 // Check the real component before and after the proposed change, including
 // every remaining energy consumer and all three working tiles of this Source.
 function safe(data,type,p,old) {
+  if (data.south) return require('e38.migration').safe(data,type,p,old);
   const before = layout.component(data);
   const structures = data.structures.filter(o=>o!==old);
   const spawn = structures.find(o=>o.structureType==='spawn' && layout.active(o));
@@ -72,7 +78,8 @@ function safe(data,type,p,old) {
 }
 
 function vacant(data,type,p,old) {
-  return has(target[type],p) && !(data.terrain.get(...p)&TERRAIN_MASK_WALL) &&
+  if (data.south) return require('e38.migration').vacant(data,type,p,old);
+  return has(data.plan.target[type],p) && !(data.terrain.get(...p)&TERRAIN_MASK_WALL) &&
     !data.natural.some(o=>layout.same(o.pos,p)) &&
     data.structures.every(o=>o===old || !layout.same(o.pos,p) ||
       o.structureType==='rampart' && o.my && type!=='constructedWall' && type!=='rampart');
@@ -81,11 +88,14 @@ function vacant(data,type,p,old) {
 const core = ['spawn','extension','tower'];
 function choose(data,offset) {
   const {structures,room} = data;
+  const {target,retire} = data.plan;
   const at = (t,p) => data.built[t]?.has(key(p));
-  const old = t => retire[t].find(p=>layout.at(structures,p,t));
-  const roomFor = t => structures.filter(o=>o.structureType===t).length < limit(room,t);
+  const old = t => retire[t].find(p=>data.tiles ?
+    data.tiles.get(key(p))?.some(o=>o.structureType===t) : layout.at(structures,p,t));
+  const roomFor = t => (data.counts ? data.counts[t]||0 :
+    structures.filter(o=>o.structureType===t).length) < limit(room,t);
   const free = t => {
-    const points = target[t];
+    const points = data.stage7?.[t] || target[t];
     for (let i=0;i<points.length;i++) {
       const p=points[(i+offset)%points.length];
       if (!at(t,p) && vacant(data,t,p)) return p;
@@ -97,6 +107,7 @@ function choose(data,offset) {
     const to = roomFor(type) && free(type);
     if (to) return {type,to};
   }
+  if (data.stage7) return require('e38.migration').additions(data,free,roomFor);
   for (const type of ['spawn','tower','extension']) {
     const from = old(type);
     if (!from) continue;
@@ -104,6 +115,7 @@ function choose(data,offset) {
     if (!to || roomFor(type)) return {wait:'CORE_CONFLICT',type,from};
     return {remove:type,from,type,to};
   }
+  if (data.south) return require('e38.migration').finish(data,free,roomFor,old);
   const road = old('road');
   if (road) return {remove:'road',from:road};
   for (const type of ['link','lab','factory','powerSpawn','nuker','rampart','constructedWall']) {
@@ -128,12 +140,15 @@ function choose(data,offset) {
 function retirement(data,s,old,job) {
   const {structures,room}=data;
   const {remove,from}=job;
+  const name=room.name;
+  const {target,retire}=data.plan;
+  if (data.south && room.controller.level<8) return 'RCL8_WAIT';
   if (!has(retire[remove],from) || has(target[remove],from) || !old?.id ||
       old.pos.roomName!==name || (!neutral(remove) && !layout.active(old)) ||
       Game.getObjectById(old.id)?.id!==old.id) return 'UNSAFE_RETIREMENT';
   const others = t => structures.filter(o=>o!==old && o.structureType===t && layout.active(o));
   if (!others('spawn').length || others('spawn').some(o=>o.spawning) || old.spawning ||
-      Memory.colonies?.E22S37?.spawnIntents?.some(i=>i.tick===Game.time)) return 'SPAWN_BUSY';
+      Memory.colonies?.[name]?.spawnIntents?.some(i=>i.tick===Game.time)) return 'SPAWN_BUSY';
   if (!(room.energyAvailable >= room.energyCapacityAvailable) ||
       (['spawn','extension'].includes(remove) && room.energyAvailable-energy(old)<2300)) return 'REFILL_FIRST';
   if (remove!=='storage' && energy(data.storage)+energy(room.terminal)<10000) return 'STOCK_RESERVE';
@@ -158,18 +173,27 @@ exports.run = function(data,s,ready,act) {
   const {room,structures,sites}=data;
   if (!enabled(room)) return 'PAUSED';
   if (!control.hasCpu()) return 'CPU_WAIT';
-  if (!data.spawn || data.sources.length!==1 || !layout.same(data.sources[0].pos,[12,30]) ||
-      !layout.same(room.controller.pos,[15,6]) || !(room.controller.ticksToDowngrade>=10000) ||
+  const name=room.name;
+  data.plan=plans[name];
+  const {source,controller,target}=data.plan;
+  data.south=name==='E22S38';
+  if (!data.spawn || data.sources.length!==1 || !layout.same(data.sources[0].pos,source) ||
+      !layout.same(room.controller.pos,controller) || !(room.controller.ticksToDowngrade>=10000) ||
       room.find(FIND_HOSTILE_CREEPS).length || room.find(FIND_HOSTILE_POWER_CREEPS).length) {
     delete s.health;
     return 'UNSAFE_ROOM';
   }
+  if (data.budget && !data.budget()) return 'CPU_WAIT';
   const producing = healthy(room,s);
   if (!ready) return 'OBSERVING_INTENT';
-  if (sites.length) return 'BUILDING';
+  if (sites.length) {
+    if (data.south) s.nextAt=Game.time+20;
+    return 'BUILDING';
+  }
   if (Object.keys(Game.constructionSites).length>=90) return 'SITE_LIMIT';
   if (room.energyAvailable<Math.max(500,room.energyCapacityAvailable*0.65)) return 'ENERGY_RESERVE';
   if (!producing && !s.job) return 'VERIFY_ECONOMY';
+  if (s.job && data.south && room.controller.level===7 && s.job.level===8) return 'RCL8_WAIT';
   if (s.job) {
     const {type,to}=s.job;
     const built=layout.at(structures,to,type);
@@ -185,6 +209,7 @@ exports.run = function(data,s,ready,act) {
       return 'CONFIRMED';
     }
   }
+  if (data.south) require('e38.migration').index(data);
   if (!s.job) {
     data.built={};
     for (const o of structures) {
@@ -193,10 +218,17 @@ exports.run = function(data,s,ready,act) {
       (data.built[t] ||= new Set()).add(o.pos.y*50+o.pos.x);
     }
     s.level=room.controller.level;
-    s.matched=Object.entries(target).reduce((n,[t,ps])=>n+ps.filter(p=>data.built[t]?.has(key(p))).length,0);
-    s.goal=Object.entries(target).reduce((n,[t,ps])=>n+Math.min(limit(room,t),ps.length),0);
+    const phase=data.stage7 || target;
+    s.matched=0;
+    s.goal=0;
+    for (const [t,ps] of Object.entries(phase)) {
+      s.goal+=Math.min(limit(room,t),ps.length);
+      for (const p of ps) if (data.built[t]?.has(key(p))) s.matched++;
+    }
+    if (data.budget && !data.budget()) return 'CPU_WAIT';
   }
   const next = s.job || choose(data,s.offset||0);
+  if (data.budget && !data.budget()) return 'CPU_WAIT';
   s.next=next;
   if (!next) {
     s.nextAt=Game.time+100;
@@ -224,13 +256,15 @@ exports.run = function(data,s,ready,act) {
   if (s.retry.count>=4) return 'RETRY_LIMIT';
   if (type && type!=='road' && room.lookForAt(LOOK_CREEPS,...to).length) return 'OCCUPIED';
   if (!control.hasCpu()) return 'CPU_WAIT';
-  if (!safe(data,type,to,old)) {
+  const path=safe(data,type,to,old);
+  if (path===undefined) return 'CPU_WAIT';
+  if (!path) {
     // A later destination may be accessible before an old road lane is clear.
     if (!s.job && type) s.offset=(target[type].indexOf(to)+1)%target[type].length;
     s.nextAt=Game.time+25;
     return 'PATH_BLOCKED';
   }
-  if (!control.hasCpu()) return 'CPU_WAIT';
+  if (!control.hasCpu() || data.budget && !data.budget()) return 'CPU_WAIT';
   const code=old ? old.destroy() : type==='spawn' ?
     room.createConstructionSite(...to,type,name+'-'+to.join('-')) : room.createConstructionSite(...to,type);
   act(old?'destroy':'create',remove||type,from||to,code,old?.id);
@@ -239,7 +273,7 @@ exports.run = function(data,s,ready,act) {
     s.nextAt=Game.time+50*s.retry.count;
     return 'API_REJECTED';
   }
-  if (type) s.job={type,to,oldId:old?.id || next.oldId};
+  if (type) s.job={type,to,level:room.controller.level,oldId:old?.id || next.oldId};
   delete s.offset;
   s.nextAt=Game.time+5;
   return old?'RETIRING':'SITE_REQUESTED';
