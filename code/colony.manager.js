@@ -5,6 +5,7 @@ const worker = require('colony.worker');
 const defender = require('starter.defender');
 const planner = require('colony.planner');
 const work = require('colony.work');
+const defense = require('defense.coordination');
 const economicRoles = ['colonyHarvester', 'colonyBuilder', 'colonyUpgrader'];
 const roles = [...economicRoles, 'colonyDefender', 'colonyHauler'];
 
@@ -82,13 +83,19 @@ exports.trySpawn = function (spawn) {
   colony.spawnIntents = (colony.spawnIntents || []).filter(intent => intent.tick === Game.time);
   for (const intent of colony.spawnIntents) if (!Game.creeps[intent.name]) count[intent.role]++;
   const demand = population(spawn.room);
+  const order = defense.order(spawn.room);
+  if (order?.heavy && order.state.lastSpawn?.tick===Game.time && order.state.lastSpawn.result===OK) return true;
+  const heavy = defense.request(spawn.room,count.colonyHarvester>=2 && count.colonyUpgrader>=1);
+  if (heavy) demand.colonyDefender=heavy.count;
   const priority = count.colonyHarvester === 0 ? roles :
     demand.colonyDefender ? ['colonyDefender', ...economicRoles] : economicRoles;
   const role = priority.find(r => count[r] < demand[r]);
   if (!role) {
-    require('home.rescue').offer(spawn);
+    if (!order?.heavy) require('home.rescue').offer(spawn);
+    else colony.waitReason='DEFENSE_'+order.state.wait;
     return true;
   }
+  if (role==='colonyBuilder' && order?.heavy && order.state.wait==='ENERGY') return true;
   if (compactEconomy(spawn.room) && role !== 'colonyDefender' &&
       !(role === 'colonyHarvester' && count.colonyHarvester === 0)) {
     const target = economicRoles.reduce((n, r) => n + demand[r], 0);
@@ -97,7 +104,7 @@ exports.trySpawn = function (spawn) {
     if (living >= target) { colony.waitReason = 'LOCAL_ECONOMY_DOWNSIZING'; return true; }
   }
   let body;
-  if (role === 'colonyDefender') body = defender.body(spawn.room.energyAvailable);
+  if (role === 'colonyDefender') body = heavy?.body || defender.body(spawn.room.energyAvailable);
   else {
     const budget = count.colonyHarvester === 0 ? 200 : Math.min(config.maxLocalBodyCost, spawn.room.energyAvailable);
     const units = Math.min(5, Math.floor(budget / 200));
@@ -108,9 +115,10 @@ exports.trySpawn = function (spawn) {
     colony.waitReason = 'LOCAL_ENERGY_WAIT'; return true;
   }
   const name = `${role}-${spawn.name}-${Game.time}`;
-  const result = spawn.spawnCreep(body, name, { memory: {
-    role, colony: spawn.room.name, home: spawn.room.name
-  } });
+  const memory={role, colony:spawn.room.name, home:spawn.room.name};
+  if (role==='colonyDefender' && heavy?.power) memory.guardPower=heavy.power;
+  const result = spawn.spawnCreep(body, name, { memory });
+  defense.record(spawn.room,result,memory.guardPower);
   colony.lastSpawn = { tick: Game.time, role, code: result, bodyCost: body.reduce((n, p) => n + BODYPART_COST[p], 0) };
   try { require('telemetry.metrics').spawn(spawn, result, role, body); } catch (error) { colony.telemetryError = String(error); }
   if (result === OK) {
@@ -171,6 +179,6 @@ function population(room) {
     colonyHarvester: localHarvesters,
     colonyBuilder: builders,
     colonyUpgrader: compact ? Math.max(1, 4 - localHarvesters - builders) : 1,
-    colonyDefender: defender.needsDefense(room.find(FIND_HOSTILE_CREEPS)) ? 1 : 0
+    colonyDefender: defense.order(room)?.wanted || (defender.needsDefense(room.find(FIND_HOSTILE_CREEPS)) ? 1 : 0)
   };
 }

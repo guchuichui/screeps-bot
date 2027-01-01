@@ -7,8 +7,10 @@ exports.run = function (creep) {
   const home = creep.memory.colony;
   if (creep.spawning) return;
   const alert = require('defense.alert');
-  if (creep.room.find(FIND_HOSTILE_CREEPS).some(alert.military) && !creep.room.controller?.safeMode) {
-    if (creep.room.name===home && alert.refuel(creep)) return;
+  const combat=require('defense.coordination').order(creep.room);
+  const hostile=creep.room.find(FIND_HOSTILE_CREEPS).some(alert.military) && !creep.room.controller?.safeMode;
+  if ((hostile || combat?.heavy) && creep.room.name===home && alert.refuel(creep)) return;
+  if (hostile && !(combat?.heavy && combat.unarmed)) {
     travel.record(creep, 'HOSTILE_WAIT'); return;
   }
   if (travel.go(creep, home).code !== 'ARRIVED') return;

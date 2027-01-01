@@ -4,6 +4,7 @@ module.exports = {
   enabled: true,
   homeRescue: true,
   autoSafeMode: true,
+  coordinatedDefense: true,
   emergencyStop: false,
   homeRoom: 'E22S36',
   homeConstructionHold: false,

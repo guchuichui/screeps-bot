@@ -3,11 +3,14 @@ const worker = require('starter.worker');
 const defender = require('starter.defender');
 const planner = require('starter.planner');
 
+const defense = require('defense.coordination');
 const roleModules = { worker, defender };
 
 module.exports.run = function () {
   try { require('defense.alert').check(); }
   catch (error) { (Memory.expansion ||= {}).defenseError={tick:Game.time,reason:String(error)}; }
+  try { defense.prepare(); }
+  catch (error) { (Memory.expansion ||= {}).coordinationError={tick:Game.time,reason:String(error.stack||error)}; }
   if (!Memory.creeps) Memory.creeps = {};
   for (const name in Memory.creeps) if (!Game.creeps[name]) delete Memory.creeps[name];
 
@@ -57,29 +60,36 @@ module.exports.run = function () {
     const c = counts[room.name] || (counts[room.name] = emptyCounts());
     const hostiles = room.find(FIND_HOSTILE_CREEPS);
     const siteCount = containerPolicy.buildSites(room).length;
+    const order = defense.order(room);
+    if (order?.heavy && order.state.lastSpawn?.tick===Game.time && order.state.lastSpawn.result===OK) continue;
+    const heavy = defense.request(room,c.worker>=3);
     const targets = {
       // Unified workers harvest, fuel the room, build, repair and upgrade.
       worker: Math.min(10, 6 + (siteCount >= 3 ? 2 : 0) + Math.max(0, room.controller.level - 3)),
-      defender: defender.needsDefense(hostiles) ? 1 : 0,
+      defender: heavy ? heavy.count : defender.needsDefense(hostiles) ? 1 : 0,
     };
     const total = c.worker + c.defender;
     const cap = Math.min(18, 5 + room.controller.level * 2);
     // Necessary support gets a separate safety gate, before optional full staffing.
-    if (runExpansion('trySupport', spawn, c, targets)) continue;
+    if (!order?.heavy && runExpansion('trySupport', spawn, c, targets)) continue;
     if (total >= cap) continue;
 
     const priority = targets.defender ? ['defender', 'worker'] : ['worker'];
     const role = priority.find(r => c[r] < targets[r]);
-    if (!role) { runExpansion('trySpawn', spawn, c, targets); continue; }
+    if (!role) { if (!order?.heavy) runExpansion('trySpawn', spawn, c, targets); continue; }
+    if (role==='worker' && order?.heavy && c.worker>=3 && order.state.wait==='ENERGY') continue;
     // Wait for a useful worker body instead of spending energy on weak partial bodies.
     if (role !== 'defender' && room.energyAvailable < 250) continue;
     if (role==='worker' && Memory.expansion?.stage04?.rescue?.active && c.worker>=3 &&
         room.energyAvailable<Math.min(800,room.energyCapacityAvailable)) continue;
-    const body = role === 'defender' ? defender.body(room.energyAvailable) :
+    const body = role === 'defender' ? (heavy?.body || defender.body(room.energyAvailable)) :
       require('home.economy').body(room, c.worker) || workerBody(room.energyAvailable);
     if (!body.length) continue;
     const name = `${role}-${room.name}-${spawn.name}-${Game.time}`;
-    const result = spawn.spawnCreep(body, name, { memory: { role, home: room.name } });
+    const memory = { role, home: room.name };
+    if (role==='defender' && heavy?.power) memory.guardPower=heavy.power;
+    const result = spawn.spawnCreep(body, name, { memory });
+    defense.record(room,result,memory.guardPower);
     try { require('telemetry.metrics').spawn(spawn, result, role, body); } catch (error) { if (Game.time % 25 === 0) console.log(`Spawn telemetry error: ${error}`); }
     if (result === OK) { c[role]++; console.log(`Spawning ${role} (${body.length} parts) in ${room.name}`); }
     else if (result !== ERR_NOT_ENOUGH_ENERGY && result !== ERR_BUSY) console.log(`Spawn error ${spawn.name}: ${result}`);
@@ -140,11 +150,17 @@ function runDefense(room) {
   const maintenance = require('room.maintenance');
   const ramparts = maintenance.towerDuty(room);
   const available = [], covered = new Set();
-  const focus = require('defense.alert').focus(hostiles,towers);
+  const order = defense.order(room);
+  const focus = order?.target || require('defense.alert').focus(hostiles,towers);
   let scoutHit = false;
   for (const tower of towers) {
     if (!(tower.store?.getUsedCapacity(RESOURCE_ENERGY) >= 10)) continue;
     if (focus) {
+      if (order?.hold) {
+        const hurt = tower.pos.findClosestByRange(room.find(FIND_MY_CREEPS).filter(c=>c.hits<c.hitsMax));
+        if (hurt) tower.heal(hurt);
+        continue;
+      }
       if (!scoutHit && tower.attack(focus) === OK && hostiles.length===1 &&
           focus.body?.length===1 && focus.body[0].type===MOVE) scoutHit=true;
       continue;
@@ -156,7 +172,8 @@ function runDefense(room) {
     // healing above can use the entire reserve, even with a distant target.
     if (tower.store.getUsedCapacity(RESOURCE_ENERGY) < 810) continue;
     const emergency = structures.filter(s => s.my && !covered.has(s.id) && !maintenance.claimed(s) &&
-      (tower.pos.getRangeTo(s) <= 5 || ramparts && s.structureType === STRUCTURE_RAMPART && s.hits <= 300 ||
+      (tower.pos.getRangeTo(s) <= 5 || ramparts && s.structureType === STRUCTURE_RAMPART && (s.hits <= 300 ||
+          room.name==='E22S37' && room.storage?.store[RESOURCE_ENERGY]>=50000) ||
         construction.active(room) && s.structureType === STRUCTURE_RAMPART &&
         construction.planned(s)) &&
       (s.structureType === STRUCTURE_RAMPART ? s.hits < 3000 :

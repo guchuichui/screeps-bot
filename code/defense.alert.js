@@ -68,16 +68,25 @@ exports.focus = function (enemies,towers) {
 };
 exports.refuel = function (creep) {
   const room=creep.room;
-  if (!room.find(FIND_HOSTILE_CREEPS).some(military) || !creep.store) return false;
+  const order=require('defense.coordination').order(room);
+  if (!creep.store || (!order?.heavy && !room.find(FIND_HOSTILE_CREEPS).some(military))) return false;
+  if (order?.heavy && !order.supply.includes(creep.name)) return false;
   const towers=room.find(FIND_MY_STRUCTURES).filter(o=>o.structureType===STRUCTURE_TOWER &&
-    o.store[RESOURCE_ENERGY]<850 && (!o.isActive || o.isActive()));
-  if (!towers.length) return false;
+    o.store[RESOURCE_ENERGY]<(order?.heavy?950:850) && (!o.isActive || o.isActive()));
+  const refill=order?.heavy && room.energyAvailable<room.energyCapacityAvailable &&
+    room.find(FIND_MY_STRUCTURES).filter(o=>[STRUCTURE_SPAWN,STRUCTURE_EXTENSION].includes(o.structureType) &&
+      o.store?.getFreeCapacity(RESOURCE_ENERGY)>0);
+  if (!towers.length && !refill?.length) return false;
   const loaded=creep.store[RESOURCE_ENERGY]>0;
-  const target=loaded ? towers.sort((a,b)=>a.store[RESOURCE_ENERGY]-b.store[RESOURCE_ENERGY])[0] :
+  const lowest=towers.sort((a,b)=>a.store[RESOURCE_ENERGY]-b.store[RESOURCE_ENERGY])[0];
+  const urgent=lowest && (lowest.store[RESOURCE_ENERGY]<500 || order?.state.wait==='COVERED');
+  const target=loaded ? (!urgent && refill?.length && creep.pos.findClosestByPath(refill) || lowest) :
     room.storage;
-  if (!loaded && (!target?.my || !(target.store[RESOURCE_ENERGY]>0))) return false;
+  if (!target) return false;
+  if (!loaded && (!target.my || !(target.store[RESOURCE_ENERGY]>(order?.warning?3000:0)))) return false;
   if (!creep.getActiveBodyparts(CARRY)) return false;
-  const result=loaded ? creep.transfer(target,RESOURCE_ENERGY) : creep.withdraw(target,RESOURCE_ENERGY);
+  const result=loaded ? creep.transfer(target,RESOURCE_ENERGY) :
+    creep.withdraw(target,RESOURCE_ENERGY);
   if (result===ERR_NOT_IN_RANGE) return creep.moveTo(target,{range:1,maxRooms:1,reusePath:4})!==ERR_NO_PATH;
   return result===OK;
 };

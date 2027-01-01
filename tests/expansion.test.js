@@ -429,6 +429,7 @@ passed += require('./telemetry.test')();
 passed += require('./pioneer.salvage.test')();
 passed += require('./link.transition.test')();
 passed += require('./defense.basic.test')();
+passed += require('./defense.replay.test')();
 passed += require('./rescue.test')();
 passed += require('./container.retirement.test')();
 passed += require('./stage04.autonomy.test')();
