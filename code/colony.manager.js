@@ -85,7 +85,10 @@ exports.trySpawn = function (spawn) {
   const priority = count.colonyHarvester === 0 ? roles :
     demand.colonyDefender ? ['colonyDefender', ...economicRoles] : economicRoles;
   const role = priority.find(r => count[r] < demand[r]);
-  if (!role) return true;
+  if (!role) {
+    require('home.rescue').offer(spawn);
+    return true;
+  }
   if (compactEconomy(spawn.room) && role !== 'colonyDefender' &&
       !(role === 'colonyHarvester' && count.colonyHarvester === 0)) {
     const target = economicRoles.reduce((n, r) => n + demand[r], 0);

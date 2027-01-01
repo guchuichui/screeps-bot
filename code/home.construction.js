@@ -40,6 +40,10 @@ exports.roadDuty = room => active(room) && control.flag('towerRoads') && room.co
 // The old queues must stay disabled even when the new queue is paused.
 exports.allowBuild = function (room, site) {
   if (!managed(room)) return true;
+  if (require('home.rescue').active() && active(room) && control.flag('homeRescue')) {
+    return planned(site) || site.structureType===STRUCTURE_RAMPART &&
+      ['tower','storage','spawn'].some(t=>target[t].some(p=>matches(site,p)));
+  }
   if (!active(room) || !safe(room) || !planned(site) || room.energyAvailable < 3750) return false;
   if (['rampart','constructedWall'].includes(site.structureType) && !control.flag('autoFortify')) return false;
   const state = Memory.expansion?.stage04?.home;
@@ -106,6 +110,11 @@ function issue(data, state, type, tile, note, remove) {
 exports.run = function (data, state, defense, population, note, ready) {
   const room = data.room;
   state.plan = 'E22S36_RCL8_85178759';
+  if (require('home.rescue').active()) {
+    state.phase='RESCUE';
+    state.linksReady=false;
+    return Memory.expansion.stage04.rescue.reason || 'RESCUE';
+  }
   state.phase = 'BLUEPRINT';
   state.retries ||= {};
   state.linksReady = core.every(p => existing(data,STRUCTURE_LINK,p)) && layout.active(room.storage);

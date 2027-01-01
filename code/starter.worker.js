@@ -16,6 +16,7 @@ module.exports.run = function (creep) {
   }
 
   if (creep.spawning) return;
+  if (require('defense.alert').refuel(creep)) return;
   const economy = require('home.economy');
   if (creep.memory.working) require('colony.work').releaseHarvest(creep);
   if (require('stage04.links').work(creep)) return;

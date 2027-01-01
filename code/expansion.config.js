@@ -2,6 +2,8 @@
 // Runtime kill switch: Memory.expansion.emergencyStop = true
 module.exports = {
   enabled: true,
+  homeRescue: true,
+  autoSafeMode: true,
   emergencyStop: false,
   homeRoom: 'E22S36',
   homeConstructionHold: false,

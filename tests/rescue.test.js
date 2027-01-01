@@ -1,0 +1,155 @@
+const assert=require('assert/strict');
+const {world}=require('./world');
+const terrain=require('./defense.terrain.json').E22S36.terrain;
+const snapshot=require('./rescue.live.json');
+const bp=require('../code/home.blueprint');
+const owner='Elrohim';
+function fixture(){
+  const w=world({homeBlueprint:true,homePlanB:true,autoBootstrap:true,autoBuildSpawn:true});
+  const {home,Game,Memory}=w;
+  w.setGlobal('FIND_HOSTILE_POWER_CREEPS',120);
+  w.setGlobal('LOOK_CREEPS','creep');
+  w.setGlobal('STRUCTURE_WALL','constructedWall');
+  const caps={spawn:2,tower:3,storage:1,extension:50,constructedWall:2500,rampart:2500};
+  for(const [t,v] of Object.entries(caps)) w.constants.CONTROLLER_STRUCTURES[t]={7:v};
+  Game.shard={name:'shard3'};Game.creeps={};Game.spawns={};
+  Memory.expansion={tasks:{}};Memory.colonies={};
+  const sites=[],actions=[];
+  function make(t,x,y){
+    return {structureType:t,my:!['road','constructedWall'].includes(t),pos:{x,y},store:{energy:900},hits:10000};
+  }
+  const donors=[w.target(0,{my:true}),w.target(1,{my:true})];
+  for(const r of [home,...donors]){
+    Object.assign(r,{energyAvailable:0,energyCapacityAvailable:0,structures:[],hostiles:[],memory:{},
+      lookForAt:()=>[],getTerrain:()=>({get:(x,y)=>Number(terrain[50*y+x])}),
+      find(k){return ({103:r.hostiles,107:r.structures,108:r.structures.filter(o=>o.my),
+        111:r===home?sites:[],114:r===home?sites:[],112:r.structures.filter(o=>o.structureType==='spawn'),
+        105:r.sources||[]})[k]||[];},
+      createConstructionSite(x,y,type){
+        actions.push([type,x,y]);
+        if(r.error)return r.error;
+        sites.push(make(type,x,y));return 0;
+      }});
+    Object.assign(r.controller,{level:7,ticksToDowngrade:140315,pos:{x:17,y:37},progress:1997402,
+      safeModeAvailable:1,activateSafeMode(){actions.push(['safe',r.name]);return 0;}});
+  }
+  home.structures=Object.entries(snapshot).flatMap(([t,ps])=>ps.map(p=>make(t,...p)));
+  for(const r of donors){
+    r.sources=[{pos:{x:25,y:25}}];r.getTerrain=()=>({get:()=>0});
+    r.energyAvailable=r.energyCapacityAvailable=2300;
+    r.storage={my:true,store:{energy:900000}};
+    r.structures.push(make('tower',3,13),make('spawn',5,13));
+    Memory.colonies[r.name]={spawnIntents:[],localSpawns:1};
+    Game.spawns[r.name]={...w.spawn,name:r.name,room:r};
+    for(let i=0;i<4;i++) Game.creeps[r.name+i]={room:r,ticksToLive:1200,
+      memory:{home:r.name,colony:r.name,role:i<2?'colonyHarvester':'colonyUpgrader'},getActiveBodyparts:()=>1};
+  }
+  const tick=(n=1)=>{Game.time+=n;w.load('home.rescue').run();return Memory.expansion.stage04?.rescue;};
+  const offer=(i=0)=>w.load('colony.manager').trySpawn(Game.spawns[donors[i].name]);
+  return {w,home,Game,Memory,sites,donors,actions,make,tick,offer,caps};
+}
+function hostile(parts,distance,username=owner){
+  return {owner:{username},pos:{getRangeTo:()=>distance},getActiveBodyparts:p=>parts[p]||0,
+    body:Object.keys(parts).map(type=>({type,hits:100})),hits:5000,hitsMax:5000};
+}
+module.exports=function(){
+  let count=0;
+  function test(name,fn){fn();console.log('PASS '+name);count++;}
+  test('disaster replay: approved spawn, single donor and controller before build after reset',()=>{
+    const {w,home,Game,sites,donors,actions,tick,offer}=fixture();
+    const s=tick();assert.deepEqual(actions,[['spawn',30,35]]);
+    offer();offer(1);assert.equal(w.calls.length,1);
+    const {name,body,options}=w.calls[0];assert.equal(options.memory.role,'homeRescuer');
+    assert.equal(body.reduce((v,p)=>v+w.constants.BODYPART_COST[p],0),800);
+    const c=Game.creeps[name]={name,memory:options.memory,ticksToLive:1450,room:donors[0],
+      pos:{x:8,y:18},store:{energy:0,getFreeCapacity(){return 200-this.energy;}},
+      getActiveBodyparts:()=>4,withdraw(){actions.push('withdraw');return 0;},
+      move(d){actions.push(d);return 0;},moveTo(p){actions.push([p.x,p.y]);return 0;},
+      build(){actions.push('build');return 0;},upgradeController(){actions.push('upgrade');return 0;}};
+    tick();assert.equal(actions.at(-1),'withdraw');
+    c.store.energy=200;tick();assert([29,30].includes(actions.at(-1)[0]));
+    c.room=home;c.pos.y=49;tick();assert.equal(actions.at(-1),1);
+    c.pos.y=38;w.resetModules();tick();assert.equal(actions.at(-1),'upgrade');
+    home.controller.progress+=4;
+    for(let j=0;j<7;j++) tick();
+    assert.equal(actions.at(-1),'build');assert(s.confirmedUpgrade);
+    assert.equal(sites.length,1);assert.equal(s.launches,1);
+  });
+  test('support yields to local production, reserves, threat, backoff, cap and stop',()=>{
+    const {w,Game,Memory,donors,tick,offer}=fixture();
+    const s=tick();
+    donors[0].energyAvailable=1200;offer();offer(1);assert.equal(w.calls.length,0);
+    donors[0].energyAvailable=2300;donors[0].storage.store.energy=40000;offer();
+    donors[0].storage.store.energy=900000;donors[0].hostiles=[hostile({attack:1},2)];offer();
+    assert.equal(w.calls.length,0);
+    donors[0].hostiles=[];tick(160);offer(1);assert.equal(w.calls[0].options.memory.donor,'E22S38');
+    tick(10);offer();assert.equal(w.calls.length,1);
+    tick(110);s.launches=9;offer();assert.equal(w.calls.length,1);
+    delete Game.creeps.E22S370;offer();assert.equal(w.calls[1].options.memory.role,'colonyHarvester');
+    Memory.expansion.emergencyStop=true;tick(150);offer(1);assert.equal(w.calls.length,2);
+  });
+  test('replay actual terrain from tick 85240131 through staged recovery without demolition',()=>{
+    const {w,home,Game,sites,actions,tick,caps}=fixture();
+    const s=tick();
+    for(let i=0;i<5;i++)Game.creeps[i]={room:home,memory:{role:'worker',home:home.name},
+      getActiveBodyparts:()=>3,ticksToLive:800};
+    home.controller.progress++;
+    for(let i=0;i<90 && s.active;i++){
+      const site=sites.shift();assert(site,JSON.stringify(s));
+      assert(w.load('home.construction').allowBuild(home,site));
+      assert(!home.structures.some(o=>o.pos.x===site.pos.x && o.pos.y===site.pos.y && site.structureType!=='rampart'));
+      home.structures.push(site);
+      if(site.structureType==='storage')home.storage=site;
+      home.energyAvailable=home.energyCapacityAvailable=home.find(112).length*300+
+        home.structures.filter(o=>o.structureType==='extension').length*100;
+      tick(10);
+    }
+    assert.equal(s.reason,'RECOVERED');assert.equal(s.active,false);
+    for(const t of ['spawn','tower','extension','storage']) {
+      const built=home.structures.filter(o=>o.structureType===t);
+      assert.equal(built.length,caps[t]);
+      for(const o of built)assert(bp[t].some(([x,y])=>o.pos.x===x&&o.pos.y===y));
+    }
+    assert.equal(actions.filter(a=>a[0]==='constructedWall').length,2);
+    assert.equal(actions.filter(a=>a[0]==='rampart').length,6);
+  });
+  test('no action without ownership or CPU, bounded construction errors',()=>{
+    const {home,Game,tick,actions}=fixture();
+    home.controller.my=false;tick();home.controller.my=true;Game.cpu.bucket=0;tick();
+    assert(!actions.length);Game.cpu.bucket=10000;home.error=-7;
+    for(let i=0;i<14;i++)tick(100);
+    assert.equal(actions.length,8);
+  });
+  test('automatic safe mode in each base, ignores scouts, NPC and distant transit',()=>{
+    for(let i=0;i<3;i++){
+      const {w,home,donors,actions,Game}=fixture();
+      const r=[home,...donors][i], check=w.load('defense.alert').check;
+      for(const enemy of [hostile({move:1},1),hostile({work:25},1,'Invader'),hostile({work:25},10)]) {
+        r.hostiles=[enemy];check();assert(!actions.length);
+      }
+      r.structures.push({structureType:'constructedWall',hits:10401});
+      r.hostiles=[hostile({work:25},2),hostile({heal:25},3)];
+      check();Game.time++;check();assert.deepEqual(actions,[['safe',r.name]]);
+    }
+  });
+  test('one activation across simultaneous assaults, respects cooldown, stock and global stop',()=>{
+    const {w,home,donors,actions,Game,Memory}=fixture();
+    const check=w.load('defense.alert').check;
+    for(const r of [home,...donors])r.hostiles=[hostile({claim:1},2)];
+    Memory.expansion.emergencyStop=true;check();Memory.expansion.emergencyStop=false;
+    home.controller.safeMode=100;check();assert(!actions.length);delete home.controller.safeMode;
+    Game.time+=20;home.controller.safeModeCooldown=1;donors[0].controller.safeModeAvailable=0;check();
+    assert.deepEqual(actions,[['safe','E22S38']]);
+  });
+  test('focus boosted assault healer, prioritize tower refill over normal deliveries',()=>{
+    const {w,donors}=fixture(),d=w.load('defense.alert'),room=donors[0];
+    const healer=hostile({heal:25},3);
+    room.hostiles=[hostile({work:25},1),healer];
+    assert.equal(d.focus(room.hostiles,[{pos:{getRangeTo:()=>2}}]),healer);
+    const tower=room.structures[0];tower.store.energy=100;
+    let target;
+    assert(d.refuel({room,store:{energy:50},getActiveBodyparts:()=>1,transfer(o){target=o;return 0;}}));
+    assert.equal(target,tower);
+  });
+  return count;
+};

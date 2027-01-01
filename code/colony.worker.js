@@ -6,7 +6,11 @@ const salvage = require('expansion.salvage');
 exports.run = function (creep) {
   const home = creep.memory.colony;
   if (creep.spawning) return;
-  if (creep.room.find(FIND_HOSTILE_CREEPS).length) { travel.record(creep, 'HOSTILE_WAIT'); return; }
+  const alert = require('defense.alert');
+  if (creep.room.find(FIND_HOSTILE_CREEPS).some(alert.military) && !creep.room.controller?.safeMode) {
+    if (creep.room.name===home && alert.refuel(creep)) return;
+    travel.record(creep, 'HOSTILE_WAIT'); return;
+  }
   if (travel.go(creep, home).code !== 'ARRIVED') return;
   if (!creep.room.controller || !creep.room.controller.my) { travel.record(creep, 'OWNERSHIP_WAIT'); return; }
   if (creep.memory.role === 'colonyHauler') { haul(creep); return; }

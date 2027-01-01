@@ -54,6 +54,9 @@ module.exports = function () {
     assert.deepEqual(actions.at(-1), ['repair', 'wall']);
     wall.hits = 50000;
     run(b);
+    assert.deepEqual(actions.at(-1), ['repair', 'wall']);
+    wall.hits = 100000;
+    run(b);
     assert.equal(actions.at(-1)[0], 'upgradeController');
     room.structures.push({ ...wall, id: 'gate', my: true, structureType: 'rampart', hits: 10 });
     road.hits = 10;

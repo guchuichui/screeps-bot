@@ -6,13 +6,15 @@ const planner = require('starter.planner');
 const roleModules = { worker, defender };
 
 module.exports.run = function () {
+  try { require('defense.alert').check(); }
+  catch (error) { (Memory.expansion ||= {}).defenseError={tick:Game.time,reason:String(error)}; }
   if (!Memory.creeps) Memory.creeps = {};
   for (const name in Memory.creeps) if (!Game.creeps[name]) delete Memory.creeps[name];
 
   const counts = {};
   for (const creep of Object.values(Game.creeps)) {
     // Preserve expansion roles even while disabled, stopped, completed or quarantined.
-    if (creep.memory.expansionTask || creep.memory.colony) continue;
+    if (creep.memory.role === 'homeRescuer' || creep.memory.expansionTask || creep.memory.colony) continue;
     if (!creep.memory.home) creep.memory.home = creep.room.name;
     const roomName = creep.memory.home;
     if (!counts[roomName]) counts[roomName] = emptyCounts();
@@ -45,6 +47,8 @@ module.exports.run = function () {
 
   runExpansion('run');
   runColony('run');
+  try { require('home.rescue').run(); }
+  catch (error) { (Memory.expansion ||= {}).stage04Error={tick:Game.time,reason:String(error.stack||error)}; }
 
   for (const spawn of Object.values(Game.spawns)) {
     const room = spawn.room;
@@ -69,6 +73,8 @@ module.exports.run = function () {
     if (!role) { runExpansion('trySpawn', spawn, c, targets); continue; }
     // Wait for a useful worker body instead of spending energy on weak partial bodies.
     if (role !== 'defender' && room.energyAvailable < 250) continue;
+    if (role==='worker' && Memory.expansion?.stage04?.rescue?.active && c.worker>=3 &&
+        room.energyAvailable<Math.min(800,room.energyCapacityAvailable)) continue;
     const body = role === 'defender' ? defender.body(room.energyAvailable) :
       require('home.economy').body(room, c.worker) || workerBody(room.energyAvailable);
     if (!body.length) continue;
@@ -134,10 +140,15 @@ function runDefense(room) {
   const maintenance = require('room.maintenance');
   const ramparts = maintenance.towerDuty(room);
   const available = [], covered = new Set();
+  const focus = require('defense.alert').focus(hostiles,towers);
+  let scoutHit = false;
   for (const tower of towers) {
     if (!(tower.store?.getUsedCapacity(RESOURCE_ENERGY) >= 10)) continue;
-    const target = hostiles.length ? tower.pos.findClosestByRange(hostiles) : null;
-    if (target) { tower.attack(target); continue; }
+    if (focus) {
+      if (!scoutHit && tower.attack(focus) === OK && hostiles.length===1 &&
+          focus.body?.length===1 && focus.body[0].type===MOVE) scoutHit=true;
+      continue;
+    }
     const wounded = room.find(FIND_MY_CREEPS, { filter: creep => creep.hits < creep.hitsMax });
     const patient = wounded.length ? tower.pos.findClosestByRange(wounded) : null;
     if (patient) { tower.heal(patient); continue; }

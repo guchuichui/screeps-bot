@@ -32,7 +32,7 @@ function stockpiling(room) {
 
 function buffer(room) {
   const storage = room.storage;
-  return storage?.my && storage.pos.x === plan.storage[0] && storage.pos.y === plan.storage[1] ? storage : null;
+  return storage?.my && [plan.storage,require('home.blueprint').storage[0]].some(([x,y])=>storage.pos.x===x && storage.pos.y===y) ? storage : null;
 }
 
 exports.collect = function (creep) {
