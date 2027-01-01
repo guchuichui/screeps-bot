@@ -151,7 +151,7 @@ module.exports=function(){
     const reset=w.load('defense.coordination');reset.prepare();
     assert(reset.order(home).warning);
     Game.time+=91;reset.prepare();assert(!reset.order(home));
-    assert.equal(Memory.expansion.stage04.defense[home.name].mode,'IDLE');
+    assert.equal(Memory.expansion.stage04.combat[home.name].mode,'IDLE');
   });
   test('RCL6 colonies: respect reserve and workers, calculate demand from active healing and committed attacks',()=>{
     for(const i of [0,1]){
@@ -280,6 +280,20 @@ module.exports=function(){
     home.hostiles=home.hostiles.filter(c=>c.name.startsWith('e'));
     Game.time+=91;api.prepare();
     assert.equal(api.request(home,true),null);
+  });
+  test('wall planner target and cooldown stay isolated across combat, quiet ticks and global reset',()=>{
+    const {w,Memory,Game,home,frame,api}=setup();
+    const wall={tick:70,target:{x:19,y:46,type:'constructedWall'},nextAt:120,reason:'SITE_WAIT'};
+    const before=JSON.stringify(wall);
+    Memory.expansion.stage04={defense:{[home.name]:wall}};
+    api.prepare();
+    assert.equal(Memory.expansion.stage04.combat,undefined);
+    frame(home,85229465);
+    api.prepare();
+    assert(Memory.expansion.stage04.combat[home.name].target);
+    home.hostiles=[];Game.time+=95;w.resetModules();w.load('defense.coordination').prepare();
+    assert.equal(Memory.expansion.stage04.combat[home.name].mode,'IDLE');
+    assert.equal(JSON.stringify(Memory.expansion.stage04.defense[home.name]),before);
   });
   return total;
 };

@@ -71,7 +71,7 @@ function choose(enemies,towers,guards,assets) {
 }
 
 function muster(room,units,raid,from) {
-  const prev=Memory.expansion?.stage04?.defense?.[room.name];
+  const prev=Memory.expansion?.stage04?.combat?.[room.name];
   const local=units.length>0;
   if (!local && !raid && prev && !(prev.until>=Game.time) && prev.mode!=='IDLE') {
     Object.assign(prev,{tick:Game.time,mode:'IDLE',target:null,wanted:0,hold:false,wait:null,
@@ -81,7 +81,7 @@ function muster(room,units,raid,from) {
   if (!raid && !prev && !units.some(u=>u.work || u.attack || u.ranged || u.heal || u.claim)) return;
   const root=Memory.expansion ||= {tasks:{}};
   const stage=root.stage04 ||= {home:{},rooms:{}};
-  const book=stage.defense ||= {};
+  const book=stage.combat ||= {};
   const state=book[room.name] ||= {};
   if (raid) {
     // Bridge the gap as a squad crosses a border one member at a time.

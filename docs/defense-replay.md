@@ -1,10 +1,10 @@
-# 三基地联合防守 v17
+# 三基地联合防守 v18
 
 部署目标为 shard3 的 agent-test。沿用原有自动 Safe Mode 判定。只在本房间防守，邻房共享预警，守军不跨境。将 Memory.expansion.coordinatedDefense 设为 false 可退回原轻型守卫和基础塔防。已生产守军保留本地防守。autoSafeMode 独立控制，暂停联防不消耗保护次数。
 
 ## 运行时检查
 
-在 Console 只读查看 `JSON.stringify(Memory.expansion.stage04?.defense)` 和 `Memory.expansion.coordinationError`。未出现敌情时可能没有记录。核对 tick、mode、from、until、peak、need、committed、wanted、target、volley、melee、heal、net、hold、supply、wait 和 lastSpawn。最后一次生产结果及历史预警可能早于当前 tick。实际出兵还受人口、能量、暂停、CPU、冷却和保护状态限制。
+在 Console 只读查看 `JSON.stringify(Memory.expansion.stage04?.combat)` 和 `Memory.expansion.coordinationError`。未出现敌情时可能没有记录。核对 tick、mode、from、until、peak、need、committed、wanted、target、volley、melee、heal、net、hold、supply、wait 和 lastSpawn。最后一次生产结果及历史预警可能早于当前 tick。实际出兵还受人口、能量、暂停、CPU、冷却和保护状态限制。
 
 - 玩家拆迁能力达到 500、攻击达到 180 或带至少 48 治疗的进攻队触发重型响应。普通 NPC 和侦察沿用基础防御。相邻自有房间进入预警，最后一次威胁后保留 90 tick。保留治疗峰值 15 tick，避免过边界时频繁改变兵力。
 - 参考治疗上限加 120 余量，扣除保守估计的塔火和在役、在产近战兵力。重型守卫每组 ATTACK 和 MOVE 花费 130。预警最多两名，本地最多三名，联防每房每 1500 tick 最多成功生产四次。重型出兵保留 300 生产能量。预警还要求库存至少 3000。低容量时只在本地接敌且经济人口达标、生产能量至少 300 时允许一名 130 能量小守卫。
