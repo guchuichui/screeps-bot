@@ -6,8 +6,14 @@ const control = require('expansion.control');
 // Use observed hits, including after resets and damage. No permanent job
 // assignment to a particular gate, worker, or tower.
 const handoff = 10000;
+// Home usually stops banking at its support reserve. Only increase the
+// targets there after production capacity and immediate energy have recovered.
+const stocked = room => room.storage?.store[RESOURCE_ENERGY] >= 50000 ||
+  (room.name === 'E22S36' && room.controller.level >= 7 && room.energyCapacityAvailable >= 3750 &&
+    room.energyAvailable >= room.energyCapacityAvailable * 0.8 &&
+    room.storage?.store[RESOURCE_ENERGY] >= require('expansion.config').homeSupportStorageReserve);
 const goal = room => room.controller.level >= 6 ?
-  (room.storage?.store[RESOURCE_ENERGY]>=50000 ? 200000 : 100000) : 10000;
+  (stocked(room) ? 200000 : 100000) : 10000;
 const towerDuty = room => perimeter.enabled(room) && control.flag('towerRamparts');
 exports.towerDuty = towerDuty;
 exports.towerTarget = (room,s) => s.my && s.structureType === STRUCTURE_RAMPART &&
@@ -102,7 +108,7 @@ function priority(room, s, towerAvailable) {
     if (s.hits < handoff) return 0;
     if (!towerAvailable && s.hits < goal(room)) return 2;
   }
-  if (perimeter.managedWall(room, s) && s.hits < (room.storage?.store[RESOURCE_ENERGY] >= 50000 ? 100000 : 10000))
+  if (perimeter.managedWall(room, s) && s.hits < (stocked(room) ? 100000 : 10000))
     return s.hits < 3000 ? 0 : 2;
   return Infinity;
 }

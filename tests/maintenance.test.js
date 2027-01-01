@@ -63,6 +63,21 @@ module.exports = function () {
     run(b);
     assert.deepEqual(actions.at(-1), ['repair', 'gate']);
   });
+  test('home wall hardening waits for recovered production and the normal storage buffer', () => {
+    const { w, room, wall, road, unit, run, actions } = fixture(-1);
+    room.controller.level = 7;
+    room.storage.store.energy = 10000;
+    road.hits = road.hitsMax;
+    wall.hits = 30000;
+    const a = unit('a');
+    run(a); assert.equal(actions.at(-1)[0], 'upgradeController');
+    room.energyCapacityAvailable = 4000;
+    w.Game.time++; run(a); assert.equal(actions.at(-1)[0], 'upgradeController');
+    room.energyAvailable = 4000;
+    w.Game.time++; run(a); assert.deepEqual(actions.at(-1), ['repair', 'wall']);
+    room.storage.store.energy = 9000;
+    w.Game.time++; run(a); assert.equal(actions.at(-1)[0], 'upgradeController');
+  });
   test('keep one upgrader, active harvester and construction jobs, suspend under threat or shortage', () => {
     const { w, room, unit, run, actions, make } = fixture(0);
     const a = unit('a', 'colonyUpgrader'), b = unit('b', 'colonyUpgrader');

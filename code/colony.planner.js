@@ -38,6 +38,20 @@ exports.run = function (room, colony) {
     else if (![ERR_FULL, ERR_RCL_NOT_ENOUGH].includes(code)) colony.storageErrors = (colony.storageErrors || 0) + 1;
     return;
   }
+  // Restore the lost second tower on the approved final tile. Leave the
+  // emergency tower in place. Do not start the RCL7 migration early.
+  if (room.name === 'E22S37' && require('colony.construction').reserveLayout(room) &&
+      control.flag('autoFortify') && !Memory.expansion?.stage04Paused &&
+      !sites.length && count(STRUCTURE_TOWER) === 1 && CONTROLLER_STRUCTURES[STRUCTURE_TOWER][level] >= 2 &&
+      room.storage?.my && room.storage.store[RESOURCE_ENERGY] >= 50000 && room.energyAvailable >= 2000 &&
+      room.controller.ticksToDowngrade >= 30000 && colony.counts?.colonyHarvester >= 2 &&
+      colony.counts.colonyUpgrader >= 2 && !room.find(FIND_HOSTILE_POWER_CREEPS).length) {
+    const tile = require('e37.blueprint').target.tower[0];
+    if (free(...tile) && !room.lookForAt(LOOK_CREEPS, ...tile).length) {
+      create(...tile, STRUCTURE_TOWER);
+      return;
+    }
+  }
   const extensionLimit = CONTROLLER_STRUCTURES[STRUCTURE_EXTENSION][level] || 0;
   const towerLimit = Math.min(1, CONTROLLER_STRUCTURES[STRUCTURE_TOWER][level] || 0);
   const type = level >= 3 && count(STRUCTURE_TOWER) < towerLimit ? STRUCTURE_TOWER :

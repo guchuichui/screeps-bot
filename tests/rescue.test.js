@@ -151,5 +151,23 @@ module.exports=function(){
     assert(d.refuel({room,store:{energy:50},getActiveBodyparts:()=>1,transfer(o){target=o;return 0;}}));
     assert.equal(target,tower);
   });
+  test('restore only one E37 tower at the RCL8 tile after local service and reserve checks',()=>{
+    const {w,donors,Game,Memory,actions,make,sites}=fixture(),room=donors[0];
+    room.controller.level=6;
+    w.constants.CONTROLLER_STRUCTURES.tower[6]=2;
+    const colony=Memory.colonies[room.name];
+    colony.counts={colonyHarvester:2,colonyUpgrader:1};
+    const find=room.find;
+    room.find=k=>[111,114].includes(k)?sites:find(k);
+    const plan=()=>{Game.time+=1000;w.load('colony.planner').run(room,colony);};
+    plan();
+    colony.counts.colonyUpgrader=2;room.storage.store.energy=49999;plan();
+    room.storage.store.energy=900000;room.energyAvailable=1500;plan();
+    room.energyAvailable=2300;Memory.expansion.stage04Paused=true;plan();
+    Memory.expansion.stage04Paused=false;room.structures.push(make('road',12,17));plan();
+    room.structures.pop();assert.deepEqual(actions,[]);
+    plan();plan();assert.deepEqual(actions,[['tower',12,17]]);
+    room.structures.push(sites.pop());plan();assert.equal(actions.length,1);
+  });
   return count;
 };
