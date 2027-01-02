@@ -35,7 +35,8 @@ function start(room) {
 // Emergency pioneers and reconstruction shuttles use separate finite budgets.
 // Only E22S37 can fund the latter. Emergency replacements always take priority.
 function supplied(room) {
-  return room?.storage?.my && energy(room.storage)>=200000 && quiet(room) &&
+  // Allow a full load for both shuttles above the 200k donor floor.
+  return room?.storage?.my && energy(room.storage)>=200000+2*400 && quiet(room) &&
     !Memory.expansion.tasks?.[home+':'+primary]?.paused &&
     !require('defense.coordination').order(room)?.heavy;
 }
@@ -140,32 +141,123 @@ function act(c,method,target,range,arg) {
   if (result.code==='REPATH_EXHAUSTED') { delete c.memory.navigation; delete c.memory._move; }
   return result;
 }
+// A local WORK cycle can take many ticks. Keep collecting after the first
+// harvest, but spend a partial load immediately if the source runs dry.
+function localSupply(c) {
+  const m=c.memory, room=c.room;
+  if (m.retryLocalAt>Game.time) return true;
+  if (!energy(c)) {
+    const drop=room.find(FIND_DROPPED_RESOURCES).find(o=>o.resourceType===RESOURCE_ENERGY &&
+      o.amount>=20 && c.pos.getRangeTo(o)<=1 &&
+      !Object.values(Game.creeps).some(peer=>peer.memory.rebuildPickup?.tick===Game.time &&
+        peer.memory.rebuildPickup.id===o.id));
+    if (drop && c.pickup(drop)===OK) {
+      work.releaseHarvest(c);
+      m.rebuildPickup={tick:Game.time,id:drop.id};
+      m.working=true;
+      travel.record(c,'PICKUP',OK);
+      return true;
+    }
+  }
+
+  // The single station on the west Source belongs to the home workforce.
+  // Allow for both shuttles harvesting 8 each before the next tick.
+  const rows=work.sources(room).filter(row=>row.slots.length>1 && row.source.energy>=150+2*8);
+  const result=work.harvest(c,true,rows);
+  if (result.code==='MOVING' || (result.code==='HARVEST' && result.apiCode===OK)) {
+    if (result.code==='HARVEST') delete m.localMisses;
+    return true;
+  }
+  work.releaseHarvest(c);
+  if (energy(c)) {
+    m.working=true;
+    return false;
+  }
+
+  // Use the warehouse only above both the production and migration reserves.
+  const reserve=Math.max(config.homeSupportStorageReserve,config.homeMigrationReserve);
+  const free=c.store.getFreeCapacity(RESOURCE_ENERGY);
+  if (room.storage?.my && energy(room.storage)>=reserve+2*free && room.energyAvailable>=300 &&
+      !(m.storageRetryAt>Game.time)) {
+    const load=act(c,'withdraw',room.storage,1,RESOURCE_ENERGY);
+    if (load.code==='WITHDRAW' && load.apiCode===OK) { m.working=true; return true; }
+    if (load.code==='MOVING') return true;
+    m.storageRetryAt=Game.time+30;
+  }
+  m.localMisses=(m.localMisses||0)+1;
+  if (m.localMisses<3) {
+    m.retryLocalAt=Game.time+3;
+    return true;
+  }
+  return false;
+}
+
+function rebuild(c,room,s) {
+  const m=c.memory, donor=Game.rooms[primary];
+  const enabled=s.active && control.flag('rebuildConvoy') && control.flag('autoBootstrap');
+  const safe=enabled && supplied(donor) && quiet(room) &&
+    !require('defense.coordination').order(room)?.heavy;
+  if (c.room.name===primary) {
+    delete m.returnUntil;
+    delete m.retryLocalAt;
+    delete m.localMisses;
+    if (c.pos.y===0 && !energy(c)) {
+      travel.record(c,'ENTER_DONOR',c.move(5));
+      return true;
+    }
+    if (!safe || (c.ticksToLive<100 && !energy(c))) {
+      m.role='colonyBuilder';
+      m.home=m.colony=primary;
+      delete m.targetRoom;
+      delete m.convoy;
+      return true;
+    }
+    return false; // Original initial load and north gate.
+  }
+  if (c.room.name!==home) return false;
+  if (!enabled) {
+    work.releaseHarvest(c);
+    delete m.convoy;
+    delete m.returnUntil;
+    return false;
+  }
+  // Commit to a single trip after repeated misses, including across resets.
+  // Recheck safety on every tick and abandon a stalled trip.
+  const canReturn=safe && c.ticksToLive>=100 && !energy(c);
+  if (!canReturn || Game.time>=m.returnUntil) delete m.returnUntil;
+  if (c.pos.y===49 && !m.returnUntil) {
+    travel.record(c,'ENTER_HOME',c.move(1));
+    return true;
+  }
+  if (!energy(c)) m.working=false;
+  else if (!c.store.getFreeCapacity(RESOURCE_ENERGY) || !m.harvestSlotUntil ||
+      room.energyAvailable<300 || room.controller.ticksToDowngrade<4000 || !quiet(room)) m.working=true;
+  if (m.working) {
+    delete m.localMisses;
+    delete m.retryLocalAt;
+    return false;
+  }
+  if (!m.returnUntil) {
+    if (localSupply(c)) return true;
+    delete m.localMisses;
+    if (energy(c)) return false;
+    if (!canReturn) {
+      m.retryLocalAt=Game.time+5;
+      travel.record(c,'LOCAL_SUPPLY_WAIT');
+      return true;
+    }
+    m.returnUntil=Game.time+100;
+    delete m.navigation;
+    delete m._move;
+  }
+  if (c.pos.y===49) travel.record(c,'CROSS_SOUTH',c.move(5));
+  else actMove(c,new RoomPosition(30,49,home));
+  return true;
+}
 function pioneer(c,s,room) {
   if (c.spawning) return;
   const here=c.room;
-  if (c.memory.convoy) {
-    const donor=Game.rooms[primary];
-    const safe=s.active && control.flag('rebuildConvoy') && control.flag('autoBootstrap') &&
-      supplied(donor) && quiet(room) && !require('defense.coordination').order(room)?.heavy;
-    // Explicitly clear border tiles before the next room-local path search.
-    if (here.name===primary && c.pos.y===0 && !energy(c))
-      return travel.record(c,'ENTER_DONOR',c.move(5));
-    if (here.name===home && c.pos.y===49 && energy(c))
-      return travel.record(c,'ENTER_HOME',c.move(1));
-    if (!safe || (c.ticksToLive<100 && !energy(c))) {
-      if (here.name===primary) {
-        c.memory.role='colonyBuilder';
-        c.memory.home=c.memory.colony=primary;
-        delete c.memory.targetRoom;
-        delete c.memory.convoy;
-        return;
-      }
-      delete c.memory.convoy;
-    } else if (here.name===home && !energy(c)) {
-      if (c.pos.y===49) return travel.record(c,'CROSS_SOUTH',c.move(5));
-      return actMove(c,new RoomPosition(30,49,home));
-    } else if (here.name===home) c.memory.working=true;
-  }
+  if (c.memory.convoy && rebuild(c,room,s)) return;
   if (here.name!==home) {
     if (!quiet(here) || !quiet(room)) return travel.record(c,'THREAT_WAIT');
     if (here.name===c.memory.donor && !energy(c) && energy(here.storage)>50000) {

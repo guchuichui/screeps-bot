@@ -24,7 +24,7 @@ function fixture(){
       lookForAt:()=>[],getTerrain:()=>({get:(x,y)=>Number(terrain[50*y+x])}),
       find(k){return ({103:r.hostiles,107:r.structures,108:r.structures.filter(o=>o.my),
         111:r===home?sites:[],114:r===home?sites:[],112:r.structures.filter(o=>o.structureType==='spawn'),
-        105:r.sources||[]})[k]||[];},
+        106:r.drops||[],105:r.sources||[]})[k]||[];},
       createConstructionSite(x,y,type){
         actions.push([type,x,y]);
         if(r.error)return r.error;
@@ -55,6 +55,90 @@ function hostile(parts,distance,username=owner){
 module.exports=function(){
   let count=0;
   function test(name,fn){fn();console.log('PASS '+name);count++;}
+  function rebuildFixture() {
+    const f=fixture();
+    const {w,home,Game,tick,sites,make,donors}=f;
+    const s=tick();
+    home.structures.push(sites.shift());
+    home.energyAvailable=home.energyCapacityAvailable=700;
+    sites.push(make('extension',34,14));
+    home.sources=[{id:'west',pos:{x:30,y:22},energy:2480},{id:'east',pos:{x:38,y:28},energy:1544}];
+    for(let i=0;i<4;i++)Game.creeps[i]={name:String(i),room:home,memory:{role:'worker',home:home.name},
+      pos:{x:31,y:18+i},getActiveBodyparts:()=>4,ticksToLive:800};
+    const unit=name=>Game.creeps[name]={
+      name,room:home,memory:{role:'homeRescuer',convoy:true,home:home.name,donor:donors[0].name,working:true},
+      pos:{x:34,y:17,getRangeTo(p){p=p.pos||p;return Math.max(Math.abs(this.x-p.x),Math.abs(this.y-p.y));},
+        findPathTo(p){return this.blocked?[]:[p];}},
+      store:{energy:0,getFreeCapacity(){return 400-this.energy;}},
+      ticksToLive:1102,getActiveBodyparts:()=>4,
+      moveTo(p){this.action=[p.x,p.y];return 0;},
+      move(d){this.action=d;return 0;},
+      pickup(d){this.action=d.id;return 0;},
+      withdraw(o){this.action=o;return 0;},
+      harvest(o){this.action=o.id;return 0;},
+      build(o){this.action=o;return 0;},
+    };
+    const step=n=>{tick(n);assert(!s.unitError,JSON.stringify(s.unitError));};
+    return {...f,unit,c:unit('rebuild-E22S37-85255562'),step};
+  }
+  test('v19 empty rebuild takes shared local slot, gathers to capacity and builds after reset',()=>{
+    const {c,w,home,sites,step}=rebuildFixture();
+    const rows=w.load('colony.work').sources(home);
+    assert.deepEqual(Array.from(rows,r=>r.slots.length),[1,4]);
+    step();assert.equal(c.memory.sourceId,'east');assert(!c.memory.working);
+    Object.assign(c.pos,c.memory.sourceSlot);
+    for(let i=0;i<50;i++){
+      if(i===9)w.resetModules();
+      step();assert.equal(c.action,'east');c.store.energy+=8;
+    }
+    step();assert.equal(c.action,sites[0]);assert(!c.memory.harvestSlotUntil);
+    c.store.energy=0;step();assert.equal(c.action,'east');
+    c.store.energy=8;home.sources[1].energy=100;
+    step();assert.equal(c.action,sites[0]);assert(!c.memory.returnUntil);
+  });
+  test('rebuild respects worker leases, peer assignments and short-lived blockage',()=>{
+    const {c,unit,Game,w,home,step}=rebuildFixture();
+    const b=unit('other'),slots=w.load('colony.work').sources(home)[1].slots;
+    Game.creeps[0].pos=slots[0];
+    Object.assign(Game.creeps[1].memory,{sourceId:'east',sourceSlot:slots[1],harvestSlotUntil:Game.time+12});
+    c.pos.blocked=true;step();assert(!c.memory.returnUntil);assert(!c.memory.harvestSlotUntil);
+    c.pos.blocked=false;step(3);
+    assert.deepEqual(new Set([c.memory.sourceSlot.x+','+c.memory.sourceSlot.y,b.memory.sourceSlot.x+','+b.memory.sourceSlot.y]),
+      new Set(Array.from(slots.slice(2),p=>p.x+','+p.y)));
+  });
+  test('rebuild uses drops once, then spare home stock before requesting a remote trip',()=>{
+    const {c,home,unit,step}=rebuildFixture();
+    home.drops=[{id:'pile',resourceType:'energy',amount:150,pos:{x:34,y:18}}];
+    home.sources[1].energy=0;
+    home.storage={my:true,store:{energy:32000}};
+    const b=unit('other');step();
+    assert.equal(c.action,'pile');assert.equal(b.action,home.storage);
+    assert(!b.memory.returnUntil);
+  });
+  test('rebuild skips depleted or blocked stations and commits to one safe return through reset',()=>{
+    const {c,home,w,donors,step}=rebuildFixture();
+    home.sources[1].energy=0;
+    home.storage={my:true,store:{energy:30000}};
+    step();step(3);assert(!c.memory.returnUntil);
+    step(3);assert.deepEqual(c.action,[30,49]);
+    home.sources[1].energy=3000;w.resetModules();step();assert.deepEqual(c.action,[30,49]);
+    donors[0].storage.store.energy=200000;step();assert(!c.memory.returnUntil);
+    assert.equal(c.memory.sourceId,'east');
+    assert(c.memory.convoy);
+  });
+  test('low TTL or unsafe donor keeps rebuild local even after persistent no path',()=>{
+    for(const mode of ['ttl','threat','reserve','paused']){
+      const {c,donors,Memory,step}=rebuildFixture();
+      c.pos.blocked=true;
+      if(mode==='ttl')c.ticksToLive=85;
+      if(mode==='threat')donors[0].hostiles=[hostile({attack:1},1)];
+      if(mode==='reserve')donors[0].storage.store.energy=199999;
+      if(mode==='paused')Memory.expansion.tasks['E22S36:E22S37']={paused:true};
+      step();step(3);step(3);assert.equal(c.memory.lastAction.code,'LOCAL_SUPPLY_WAIT');
+      c.pos.blocked=false;step(5);assert.equal(c.memory.sourceId,'east');
+      assert(!c.memory.returnUntil);
+    }
+  });
   test('E37 funds two rebuild shuttles even after emergency cap, returns via south gate',()=>{
     const {w,home,Game,donors,tick,offer,sites,actions,make}=fixture();
     const s=tick();
@@ -71,6 +155,7 @@ module.exports=function(){
     const {name,body,options}=w.calls[0];
     assert.equal(body.reduce((v,p)=>v+w.constants.BODYPART_COST[p],0),1200);
     assert(options.memory.convoy);
+    assert.deepEqual(['work','carry','move'].map(part=>body.filter(p=>p===part).length),[4,8,8]);
     const c=Game.creeps[name]={name,memory:options.memory,ticksToLive:1400,room:donors[0],
       pos:{x:8,y:18},store:{energy:0,getFreeCapacity(){return 400-this.energy;}},
       getActiveBodyparts:()=>4,withdraw(o){assert.equal(o,donors[0].storage);actions.push('withdraw');return 0;},
@@ -80,7 +165,7 @@ module.exports=function(){
     c.store.energy=400;tick();assert.deepEqual(actions.at(-1),[29,0]);
     c.room=home;c.pos.y=49;tick();assert.equal(actions.at(-1),1);
     c.pos.y=25;w.resetModules();tick();assert.equal(actions.at(-1),'build');
-    c.store.energy=0;tick();assert.deepEqual(actions.at(-1),[30,49]);
+    c.store.energy=0;tick();tick(3);tick(3);assert.deepEqual(actions.at(-1),[30,49]);
     c.pos.y=49;tick();assert.equal(actions.at(-1),5);
     c.room=donors[0];c.pos.y=0;tick();assert.equal(actions.at(-1),5);
     c.pos.y=4;tick(120);offer();assert.equal(s.tripsStarted,2);

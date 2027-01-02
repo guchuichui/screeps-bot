@@ -33,7 +33,7 @@ function reachableStation(creep, position) {
   return sameTile(path[path.length - 1], position);
 }
 
-exports.harvest = function (creep, balance = false) {
+exports.harvest = function (creep, balance = false, rows = exports.sources(creep.room)) {
   const { room, memory } = creep;
   const peers = Object.values(Game.creeps).filter(c => c.name !== creep.name && c.room?.name === room.name);
   const leases = peers.filter(peer => !peer.memory.working && peer.memory.harvestSlotUntil > Game.time &&
@@ -41,7 +41,6 @@ exports.harvest = function (creep, balance = false) {
   const available = slot => sameTile(creep.pos, slot) ||
     !peers.some(peer => sameTile(peer.pos, slot)) && !leases.some(peer => sameTile(peer.memory.sourceSlot, slot));
   const choices = [];
-  const rows = exports.sources(room);
   for (const { source, slots } of rows) {
     if (balance && !source.energy) continue;
     const load = leases.filter(peer => peer.memory.sourceId === source.id)
