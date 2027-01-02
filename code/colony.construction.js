@@ -103,7 +103,8 @@ function choose(data,offset) {
   };
   // Use the extra RCL quota before touching any working building.
   if (!data.storage) return {type:'storage',to:target.storage[0]};
-  for (const type of [...core,'terminal','road']) {
+  const priorities=data.stage7 && control.flag('e22s38Rush') ? ['tower','spawn','extension'] : core;
+  for (const type of [...priorities,'terminal','road']) {
     const to = roomFor(type) && free(type);
     if (to) return {type,to};
   }

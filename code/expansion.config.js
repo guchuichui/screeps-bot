@@ -3,6 +3,8 @@
 module.exports = {
   enabled: true,
   homeRescue: true,
+  rebuildConvoy: true,
+  e22s38Rush: true,
   autoSafeMode: true,
   coordinatedDefense: true,
   emergencyStop: false,

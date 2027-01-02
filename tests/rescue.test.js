@@ -55,6 +55,59 @@ function hostile(parts,distance,username=owner){
 module.exports=function(){
   let count=0;
   function test(name,fn){fn();console.log('PASS '+name);count++;}
+  test('E37 funds two rebuild shuttles even after emergency cap, returns via south gate',()=>{
+    const {w,home,Game,donors,tick,offer,sites,actions,make}=fixture();
+    const s=tick();
+    home.structures.push(sites.shift());
+    home.energyAvailable=home.energyCapacityAvailable=600;
+    sites.push(make('extension',39,13));
+    s.launches=9;
+    for(let i=0;i<10;i++)Game.creeps[i]={room:home,memory:{role:'worker',home:home.name},
+      getActiveBodyparts:()=>4,ticksToLive:800};
+    tick(200);offer(1);assert.equal(w.calls.length,0);
+    donors[0].storage.store.energy=199999;offer();assert.equal(w.calls.length,0);
+    donors[0].storage.store.energy=898586;offer();offer();
+    assert.equal(w.calls.length,1);
+    const {name,body,options}=w.calls[0];
+    assert.equal(body.reduce((v,p)=>v+w.constants.BODYPART_COST[p],0),1200);
+    assert(options.memory.convoy);
+    const c=Game.creeps[name]={name,memory:options.memory,ticksToLive:1400,room:donors[0],
+      pos:{x:8,y:18},store:{energy:0,getFreeCapacity(){return 400-this.energy;}},
+      getActiveBodyparts:()=>4,withdraw(o){assert.equal(o,donors[0].storage);actions.push('withdraw');return 0;},
+      move(d){actions.push(d);return 0;},moveTo(p){actions.push([p.x,p.y]);return 0;},
+      build(o){assert.equal(o,sites[0]);actions.push('build');return 0;}};
+    tick();assert.equal(actions.at(-1),'withdraw');
+    c.store.energy=400;tick();assert.deepEqual(actions.at(-1),[29,0]);
+    c.room=home;c.pos.y=49;tick();assert.equal(actions.at(-1),1);
+    c.pos.y=25;w.resetModules();tick();assert.equal(actions.at(-1),'build');
+    c.store.energy=0;tick();assert.deepEqual(actions.at(-1),[30,49]);
+    c.pos.y=49;tick();assert.equal(actions.at(-1),5);
+    c.room=donors[0];c.pos.y=0;tick();assert.equal(actions.at(-1),5);
+    c.pos.y=4;tick(120);offer();assert.equal(s.tripsStarted,2);
+    Game.creeps.second={...c,name:'second',memory:{...c.memory},spawning:true};
+    tick(120);offer();assert.equal(s.need,false);assert.equal(w.calls.length,2);
+    delete Game.creeps.second;s.tripsStarted=6;tick();offer();assert.equal(w.calls.length,2);
+    assert(!s.unitError,JSON.stringify(s.unitError));
+  });
+  test('E38 storage sprint respects reserve, defense, CPU and RCL, supplies control directly',()=>{
+    const {w,Game,donors,offer,make}=fixture();
+    const r=donors[1];r.controller.level=6;
+    const rush=w.load('colony.rush');
+    offer(1);assert.equal(w.calls.length,0);
+    r.structures.push(make('tower',22,22));
+    r.energyAvailable=1500;offer(1);assert.equal(w.calls.length,0);
+    r.energyAvailable=2300;offer(1);assert.equal(w.calls[0].options.memory.role,'colonyUpgrader');
+    const c=Game.creeps.E22S382, acts=[];
+    Object.assign(c,{pos:{x:23,y:20},store:{energy:0,getFreeCapacity(){return 250-this.energy;}},
+      withdraw(o){assert.equal(o,r.storage);acts.push('take');return 0;},
+      upgradeController(o){assert.equal(o,r.controller);acts.push('upgrade');return 0;}});
+    const worker=w.load('colony.worker');
+    worker.run(c);c.store.energy=250;worker.run(c);assert.deepEqual(acts,['take','upgrade']);
+    r.hostiles=[{}];assert(!rush.active(r));r.hostiles=[];
+    Game.cpu.bucket=2000;assert(!rush.active(r));Game.cpu.bucket=10000;
+    r.storage.store.energy=249999;assert(!rush.active(r));r.storage.store.energy=986045;
+    assert(rush.active(r));r.controller.level=7;assert(!rush.active(r));
+  });
   test('disaster replay: approved spawn, single donor and controller before build after reset',()=>{
     const {w,home,Game,sites,donors,actions,tick,offer}=fixture();
     const s=tick();assert.deepEqual(actions,[['spawn',30,35]]);

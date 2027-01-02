@@ -32,14 +32,21 @@ function start(room) {
     initial:room.controller.progress,launches:0,errors:0,donors:{},attempts:{}};
 }
 
-// Local colony production always runs first. Each donor pays at most 800
-// per departure and retains at least 1,200 immediately available energy.
+// Emergency pioneers and reconstruction shuttles use separate finite budgets.
+// Only E22S37 can fund the latter. Emergency replacements always take priority.
+function supplied(room) {
+  return room?.storage?.my && energy(room.storage)>=200000 && quiet(room) &&
+    !Memory.expansion.tasks?.[home+':'+primary]?.paused &&
+    !require('defense.coordination').order(room)?.heavy;
+}
 exports.offer = function (spawn) {
   if (!active() || !enabled() || !control.flag('autoBootstrap') || !control.hasCpu()) return;
   const s=Memory.expansion.stage04.rescue;
   const room=spawn.room, name=room.name;
   if (![primary,backup].includes(name) || s.checked!==Game.time || !s.need ||
-      s.nextLaunch>Game.time || s.launches>=9 || s.errors>=4) return;
+      s.nextLaunch>Game.time || s.errors>=4) return;
+  const convoy=s.convoy;
+  if (convoy ? name!==primary || (s.tripsStarted||0)>=6 : s.launches>=9) return;
   const wait=reason=>{s.donors[name]={tick:Game.time,reason};};
   if (name===backup && (Game.time-s.started<150 || Game.time-(s.lastPrimary || 0)<150 ||
       (s.backups||0)>=3 || !quiet(Game.rooms[primary]))) return wait('BACKUP_STANDBY');
@@ -52,17 +59,20 @@ exports.offer = function (spawn) {
   const towers=room.find(FIND_MY_STRUCTURES).filter(o=>o.structureType===STRUCTURE_TOWER);
   if (!towers.length || towers.some(o=>energy(o)<600) || energy(room.storage)<50000 ||
       room.energyAvailable<Math.max(2000,room.energyCapacityAvailable*0.9)) return wait('LOCAL_RESERVE');
+  if (convoy && (!supplied(room) || room.energyAvailable<2300)) return wait('CONVOY_RESERVE');
   const body=[WORK,WORK,WORK,WORK,CARRY,CARRY,CARRY,CARRY,MOVE,MOVE,MOVE,MOVE];
-  const unit='rescue-'+name+'-'+Game.time;
-  const code=spawn.spawnCreep(body,unit,{memory:{role,home,donor:name,targetRoom:home}});
+  if (convoy) body.push(CARRY,CARRY,CARRY,CARRY,MOVE,MOVE,MOVE,MOVE);
+  const unit=(convoy?'rebuild-':'rescue-')+name+'-'+Game.time;
+  const code=spawn.spawnCreep(body,unit,{memory:{role,home,donor:name,targetRoom:home,convoy:!!convoy}});
   s.donors[name]={tick:Game.time,reason:'SPAWN',code,unit};
   s.nextLaunch=Game.time+100;
   if (code!==OK) { if (code!==ERR_BUSY && code!==ERR_NOT_ENOUGH_ENERGY) s.errors++; return; }
-  s.launches++;
+  if (convoy) s.tripsStarted=(s.tripsStarted||0)+1;
+  else s.launches++;
   if (name===primary) s.lastPrimary=Game.time;
   else s.backups=(s.backups||0)+1;
   s.need=false;
-  s.pending={unit,until:Game.time+45};
+  s.pending={unit,until:Game.time+(convoy?65:45)};
 };
 
 function nextSite(room,s,structures) {
@@ -133,13 +143,36 @@ function act(c,method,target,range,arg) {
 function pioneer(c,s,room) {
   if (c.spawning) return;
   const here=c.room;
+  if (c.memory.convoy) {
+    const donor=Game.rooms[primary];
+    const safe=s.active && control.flag('rebuildConvoy') && control.flag('autoBootstrap') &&
+      supplied(donor) && quiet(room) && !require('defense.coordination').order(room)?.heavy;
+    // Explicitly clear border tiles before the next room-local path search.
+    if (here.name===primary && c.pos.y===0 && !energy(c))
+      return travel.record(c,'ENTER_DONOR',c.move(5));
+    if (here.name===home && c.pos.y===49 && energy(c))
+      return travel.record(c,'ENTER_HOME',c.move(1));
+    if (!safe || (c.ticksToLive<100 && !energy(c))) {
+      if (here.name===primary) {
+        c.memory.role='colonyBuilder';
+        c.memory.home=c.memory.colony=primary;
+        delete c.memory.targetRoom;
+        delete c.memory.convoy;
+        return;
+      }
+      delete c.memory.convoy;
+    } else if (here.name===home && !energy(c)) {
+      if (c.pos.y===49) return travel.record(c,'CROSS_SOUTH',c.move(5));
+      return actMove(c,new RoomPosition(30,49,home));
+    } else if (here.name===home) c.memory.working=true;
+  }
   if (here.name!==home) {
     if (!quiet(here) || !quiet(room)) return travel.record(c,'THREAT_WAIT');
     if (here.name===c.memory.donor && !energy(c) && energy(here.storage)>50000) {
       return act(c,'withdraw',here.storage,1,RESOURCE_ENERGY);
     }
     // Enter the surveyed private gates instead of the closest sealed exit.
-    const x=here.name===backup ? 38 : (c.name.charCodeAt(c.name.length-1)%2 ? 29 : 30);
+    const x=c.memory.convoy ? 29 : here.name===backup ? 38 : (c.name.charCodeAt(c.name.length-1)%2 ? 29 : 30);
     if (c.pos.y===0) return travel.record(c,'CROSS_NORTH',c.move(1));
     return actMove(c,new RoomPosition(x,0,here.name));
   }
@@ -162,7 +195,12 @@ function pioneer(c,s,room) {
       { s.lastUpgrade=Game.time; s.burst=Math.max(0,(s.burst||0)-1); }
     return;
   }
-  if (alert.refuel(c) || work.deliver(c)) return;
+  if (alert.refuel(c)) return;
+  if (c.memory.convoy && s.convoy && room.energyAvailable>=300) {
+    const job=room.find(FIND_MY_CONSTRUCTION_SITES)[0];
+    if (job) return act(c,'build',job,3);
+  }
+  if (work.deliver(c)) return;
   const low=room.find(FIND_MY_STRUCTURES).find(o=>o.structureType===STRUCTURE_TOWER && energy(o)<650);
   if (low) return act(c,'transfer',low,1,RESOURCE_ENERGY);
   const weak=room.find(FIND_STRUCTURES).find(o=>o.hits<10000 &&
@@ -194,11 +232,17 @@ exports.run = function () {
   if (room.controller.level>s.level || room.controller.progress>s.initial) s.confirmedUpgrade ||= Game.time;
   if (s.pending && (Game.creeps[s.pending.unit] || Game.time>s.pending.until)) delete s.pending;
   const landed=units.filter(c=>!c.spawning && c.room.name===home && c.getActiveBodyparts(WORK));
-  if (!landed.some(c=>c.name===s.keeper)) s.keeper=landed[0]?.name;
+  if (!landed.some(c=>c.name===s.keeper)) s.keeper=landed.find(c=>!c.memory.convoy)?.name;
   s.living=units.length;
   s.arrived=landed.length;
-  s.need=s.active && !s.pending && workers.length<4 && units.length<3 &&
-    units.filter(c=>c.spawning || c.ticksToLive>150).length < (live(room).length?1:3);
+  const hasSpawn=live(room).length>0;
+  s.convoy=!!(s.active && hasSpawn && workers.length>=4 && control.flag('rebuildConvoy') &&
+    control.flag('autoBuildSpawn') && !config.homeConstructionHold &&
+    room.energyCapacityAvailable<3750 && room.find(FIND_MY_CONSTRUCTION_SITES).length);
+  s.need=s.active && !s.pending && (s.convoy ?
+    units.length<2 && (s.tripsStarted||0)<6 :
+    workers.length<4 && units.length<3 &&
+    units.filter(c=>c.spawning || c.ticksToLive>150).length < (hasSpawn?1:3));
   for (const c of units) {
     if (!control.hasCpu()) break;
     try { pioneer(c,s,room); }

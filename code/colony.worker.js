@@ -23,6 +23,19 @@ exports.run = function (creep) {
     delete creep.memory.harvestSlotUntil;
     return;
   }
+  if (creep.memory.role==='colonyUpgrader' && require('colony.rush').active(creep.room)) {
+    work.releaseHarvest(creep);
+    if (!creep.memory.working) {
+      work.action(creep,'withdraw',creep.room.storage,1,RESOURCE_ENERGY);
+      return;
+    }
+    if (creep.room.energyAvailable<1000 && work.deliver(creep)) return;
+    const low=creep.room.find(FIND_MY_STRUCTURES).find(o=>o.structureType===STRUCTURE_TOWER &&
+      o.store[RESOURCE_ENERGY]<600);
+    if (low) work.action(creep,'transfer',low,1,RESOURCE_ENERGY);
+    else work.action(creep,'upgradeController',creep.room.controller,3);
+    return;
+  }
   const buffer = require('colony.construction').buffer(creep.room);
   if (!creep.memory.working) {
     if (salvage.collect(creep, { withdrawOnly: true })) {
@@ -75,6 +88,10 @@ exports.run = function (creep) {
       containerPolicy.allows(creep.room, s.structureType) && s.store && s.store.getFreeCapacity(RESOURCE_ENERGY) > 0);
     const target = creep.pos.findClosestByPath(storage);
     if (target) { work.action(creep, 'transfer', target, 1, RESOURCE_ENERGY); return; }
+  }
+  if (home==='E22S38' && creep.room.controller.level===7 && creep.memory.role==='colonyUpgrader' &&
+      require('expansion.control').flag('e22s38Rush') && sites[0]?.structureType===STRUCTURE_TOWER) {
+    work.action(creep,'build',sites[0],3); return;
   }
   if (builderReady && !creep.room.storage.store.getFreeCapacity(RESOURCE_ENERGY)) {
     work.action(creep, 'build', sites[0], 3); return;

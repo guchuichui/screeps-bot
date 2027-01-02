@@ -103,6 +103,12 @@ exports.trySpawn = function (spawn) {
       colony.spawnIntents.filter(i => i.role !== 'colonyDefender' && !Game.creeps[i.name]).length;
     if (living >= target) { colony.waitReason = 'LOCAL_ECONOMY_DOWNSIZING'; return true; }
   }
+  if (role==='colonyUpgrader' && count.colonyUpgrader>=1 && demand.colonyUpgrader===4 &&
+      (spawn.room.energyAvailable<2000 || count.colonyHarvester<2 ||
+       spawn.room.find(FIND_MY_STRUCTURES).filter(o=>o.structureType===STRUCTURE_TOWER &&
+        o.store[RESOURCE_ENERGY]>=600).length<2)) {
+    colony.waitReason='RUSH_RESERVE'; return true;
+  }
   let body;
   if (role === 'colonyDefender') body = heavy?.body || defender.body(spawn.room.energyAvailable);
   else {
@@ -178,7 +184,7 @@ function population(room) {
   return {
     colonyHarvester: localHarvesters,
     colonyBuilder: builders,
-    colonyUpgrader: compact ? Math.max(1, 4 - localHarvesters - builders) : 1,
+    colonyUpgrader: require('colony.rush').active(room) ? 4 : compact ? Math.max(1, 4 - localHarvesters - builders) : 1,
     colonyDefender: defense.order(room)?.wanted || (defender.needsDefense(room.find(FIND_HOSTILE_CREEPS)) ? 1 : 0)
   };
 }

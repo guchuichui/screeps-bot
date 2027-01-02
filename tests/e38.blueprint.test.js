@@ -24,8 +24,8 @@ module.exports=function() {
   w.Game.cpu.getUsed=()=>++calls<12 ? 8:10;
   tick();assert.equal(state.reason,'CPU_WAIT');assert(!log.length);
   w.Game.cpu.getUsed=()=>8;
-  tick();assert.deepEqual(log[0],['create','spawn',32,35]);
-  room.sites=[{structureType:'spawn',pos:{x:32,y:35},my:true}];
+  tick();assert.deepEqual(log[0],['create','tower',32,32]);
+  room.sites=[{structureType:'tower',pos:{x:32,y:32},my:true}];
   w.resetModules();tick();tick();assert.equal(log.length,1);room.sites=[];
   complete(log[0]);
   console.log('PASS E22S38 RCL6 hold, independent pause, CPU preemption, health and existing site');
