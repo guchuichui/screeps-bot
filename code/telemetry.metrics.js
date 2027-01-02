@@ -79,6 +79,26 @@ function eventLog(data, row, room, sources) {
       const target = typeof EVENT_TRANSFER !== 'undefined' && event.event === EVENT_TRANSFER &&
         typeof Game.getObjectById === 'function' ? Game.getObjectById(value.targetId) : null;
       if (economyCovered) countRoleEvent(row, actor, event.event, value, target, sourceHarvest);
+      if (typeof EVENT_REPAIR !== 'undefined' && event.event === EVENT_REPAIR && actor?.my) {
+        const kind = actor.structureType === STRUCTURE_TOWER ? 'tower' : 'creep';
+        const structure = Game.getObjectById(value.targetId);
+        const repairs = row.repairs ||= {};
+        const group = repairs[kind] ||= { events: 0, hits: 0, energy: 0, missingEnergy: 0 };
+        if (structure?.structureType === STRUCTURE_ROAD) {
+          group.roadEvents = (group.roadEvents || 0) + 1;
+          group.roadHits = (group.roadHits || 0) + value.amount;
+          group.lastRoadTick = Game.time - 1;
+          } else if (structure?.structureType === STRUCTURE_RAMPART) {
+            group.rampartEvents = (group.rampartEvents || 0) + 1;
+            group.rampartHits = (group.rampartHits || 0) + value.amount;
+            group.lastRampartTick = Game.time - 1;
+        }
+        group.events++;
+        group.hits += value.amount;
+        if (Number.isFinite(value.energySpent)) group.energy += value.energySpent;
+        else group.missingEnergy++;
+        group.last = { tick: Game.time - 1, type: structure?.structureType, x: structure?.pos?.x, y: structure?.pos?.y };
+      }
       if (sourceHarvest) {
         const source = data.sources[value.targetId];
         source.harvestAmountEvents = (source.harvestAmountEvents || 0) + value.amount;

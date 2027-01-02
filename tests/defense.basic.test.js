@@ -54,7 +54,7 @@ module.exports = function () {
     assert.equal(w.calls.filter(call => call.options.memory.role === 'colonyDefender').length, 1);
   });
 
-  test('Tower attacks first, then heals and repairs, with no automatic Safe Mode', () => {
+  test('Tower attacks first, then heals and keeps its reserve, with no automatic Safe Mode', () => {
     const w = world({ enabled: false });
     w.loadReal('starter.defender');
     const actions = [];
@@ -86,7 +86,7 @@ module.exports = function () {
     colony.run();
     towers = [];
     colony.run();
-    assert.deepEqual(actions, [['attack', hostile], ['heal', wounded], ['repair', road]]);
+    assert.deepEqual(actions, [['attack', hostile], ['heal', wounded]]);
   });
   return passed;
 };

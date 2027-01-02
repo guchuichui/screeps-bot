@@ -1,5 +1,5 @@
 // Shared harvesting, transport and work actions for Pioneers and new-room roles.
-// Existing starter.worker behavior at established bases is deliberately unchanged.
+// The home economy also uses these leases for its two active Sources.
 const travel = require('expansion.travel');
 exports.sources = function (room) {
   const terrain = room.getTerrain();
@@ -33,7 +33,7 @@ function reachableStation(creep, position) {
   return sameTile(path[path.length - 1], position);
 }
 
-exports.harvest = function (creep) {
+exports.harvest = function (creep, balance = false, rows = exports.sources(creep.room)) {
   const { room, memory } = creep;
   const peers = Object.values(Game.creeps).filter(c => c.name !== creep.name && c.room?.name === room.name);
   const leases = peers.filter(peer => !peer.memory.working && peer.memory.harvestSlotUntil > Game.time &&
@@ -41,24 +41,28 @@ exports.harvest = function (creep) {
   const available = slot => sameTile(creep.pos, slot) ||
     !peers.some(peer => sameTile(peer.pos, slot)) && !leases.some(peer => sameTile(peer.memory.sourceSlot, slot));
   const choices = [];
-  for (const { source, slots } of exports.sources(room)) {
+  for (const { source, slots } of rows) {
+    if (balance && !source.energy) continue;
     const load = leases.filter(peer => peer.memory.sourceId === source.id)
       .reduce((count, peer) => count + peer.getActiveBodyparts(WORK), 0);
     for (const slot of slots) {
       if (!available(slot)) continue;
       if (!sameTile(creep.pos, slot) && memory.harvestRetry?.until > Game.time && sameTile(memory.harvestRetry, slot)) continue;
       const position = new RoomPosition(slot.x, slot.y, room.name);
-      choices.push({ source, slot, position, preferred: source.id === memory.sourceId && sameTile(slot, memory.sourceSlot),
+      choices.push({ source, slot, position, preferred: source.id === memory.sourceId && sameTile(slot, memory.sourceSlot) &&
+          (!balance || memory.harvestSlotUntil > Game.time),
+        scarce: balance && slots.length === 1 && creep.getActiveBodyparts(WORK) >= 5,
         atStation: sameTile(creep.pos, slot), load, distance: creep.pos.getRangeTo(position) });
     }
   }
   choices.sort((a, b) => Number(b.atStation) - Number(a.atStation) ||
-    Number(b.preferred) - Number(a.preferred) || a.load - b.load || a.distance - b.distance ||
+    Number(b.preferred) - Number(a.preferred) || a.load - b.load || Number(b.scarce) - Number(a.scarce) || a.distance - b.distance ||
     a.source.id.localeCompare(b.source.id));
   const continuing = choice => choice.preferred && memory.harvestSlotUntil > Game.time;
   const choice = choices.find(candidate => continuing(candidate) || reachableStation(creep, candidate.position));
   if (!choice) {
     exports.releaseHarvest(creep);
+    if (balance && !rows.some(row => row.source.energy > 0)) return travel.record(creep, 'SOURCE_REGEN_WAIT');
     return travel.record(creep, 'NO_REACHABLE_HARVEST_SLOT');
   }
   if (!continuing(choice)) {
